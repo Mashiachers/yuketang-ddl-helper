@@ -83,7 +83,7 @@ function sanitizeText(value: string): string {
   return redactCredentialText(text);
 }
 
-function sanitizeData(value: unknown): unknown {
+export function sanitizeData(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sanitizeData);
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).flatMap(([key, val]) => {

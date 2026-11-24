@@ -95,19 +95,20 @@ describe('release security guards', () => {
     }
   });
 
-  it('pins direct dependencies and the complete locked dependency graph to v0.1', async () => {
+  it('pins extension runtime dependencies and the reviewed connector build dependency graph', async () => {
     const pkg = JSON.parse(packageText);
     const lock = JSON.parse(lockText);
     expect(pkg.dependencies).toEqual({ react: '^19.1.0', 'react-dom': '^19.1.0' });
     expect(pkg.devDependencies).toEqual({
-      '@types/chrome': '^0.0.326', '@types/react': '^19.1.0', '@types/react-dom': '^19.1.0',
-      typescript: '~5.8.3', vite: '^6.4.0', vitest: '^3.2.0',
+      '@modelcontextprotocol/sdk': '^1.32.2', '@types/chrome': '^0.0.326', '@types/node': '^22.20.5',
+      '@types/react': '^19.1.0', '@types/react-dom': '^19.1.0',
+      esbuild: '^0.25.12', sharp: '^0.34.5', typescript: '~5.8.3', vite: '^6.4.0', vitest: '^3.2.0',
     });
     expect(lock.packages[''].dependencies).toEqual(pkg.dependencies);
     expect(lock.packages[''].devDependencies).toEqual(pkg.devDependencies);
     const dependencyEntries = Object.entries(lock.packages).filter(([key]) => key);
     expect(await computeSha256Hex(encoder.encode(JSON.stringify(dependencyEntries))))
-      .toBe('e6c06d67ebd6840f7d64a6e4b083c2c4c44ddd56f6dd23b66201a82c7b8040b9');
+      .toBe('970bb2dd26cacb80b7a3f83779bc4fd31f0c3005a0ae050b91a6c63539673408');
   });
 });
 

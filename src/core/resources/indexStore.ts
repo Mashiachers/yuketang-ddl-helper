@@ -55,10 +55,6 @@ function validateRecord(key: string, raw: unknown): DownloadRecord | undefined {
 
 export async function loadResourceIndex(origin: string, sourcePlatform: string): Promise<CourseResourceIndex> {
   const key = storageKey(origin, sourcePlatform);
-  const empty: CourseResourceIndex = {
-    schemaVersion: RESOURCE_SCHEMA_VERSION, origin: new URL(origin).origin, sourcePlatform,
-    lastSyncedAt: '', knownResourceKeys: [], records: {},
-  };
   const area = globalThis.chrome?.storage?.local;
   let index: unknown;
   if (area) {
@@ -72,6 +68,14 @@ export async function loadResourceIndex(origin: string, sourcePlatform: string):
       try { index = JSON.parse(raw); } catch { /* Discard invalid JSON */ }
     }
   }
+  return parseResourceIndex(index, origin, sourcePlatform);
+}
+
+export function parseResourceIndex(index: unknown, origin: string, sourcePlatform: string): CourseResourceIndex {
+  const empty: CourseResourceIndex = {
+    schemaVersion: RESOURCE_SCHEMA_VERSION, origin: new URL(origin).origin, sourcePlatform,
+    lastSyncedAt: '', knownResourceKeys: [], records: {},
+  };
   if (!index || typeof index !== 'object' || Array.isArray(index)) return empty;
   const candidate = index as Record<string, unknown>;
   if (
