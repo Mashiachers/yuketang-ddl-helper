@@ -34,12 +34,20 @@ CLI 成功时在 stdout 输出 JSON，`--help` 输出帮助。操作错误退出
   "mcpServers": {
     "yuketang": {
       "command": "node",
-      "args": ["W:/yuketang-v03/dist-node/mcp.mjs"],
+      "args": ["C:/path/to/yuketang-connector/mcp.mjs"],
       "env": { "YUKETANG_DEMO": "1" }
     }
   }
 }
 ```
+
+### 在 AI 客户端中试用
+
+如果客户端提供本地 MCP 配置表单，名称填 `yuketang`，传输方式选 `stdio`，启动程序填 `node`，参数填安装后的 `mcp.mjs` 绝对路径，环境变量添加 `YUKETANG_DEMO=1`。源码构建后的入口位于 `dist-node/mcp.mjs`。
+
+连接后可以说「用雨课堂工具列出课程」，应看到「数字信号处理」和「计算机组成原理」。再说「把数字信号处理的采样与量化图示下载为 PDF」，应得到本地文件路径。首次读取课程会写入本地索引。若客户端在沙箱中运行 MCP，请把状态和输出目录设到该客户端可写的位置。
+
+客户端可能对写索引及创建文件的工具请求确认。若客户端提示当前模式无法批准，请在支持交互批准的会话中测试。只读的 `get_sync_status` 可以先用于确认连接是否建立。
 
 客户端会发现九项工具：
 

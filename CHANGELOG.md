@@ -2,6 +2,12 @@
 
 All notable changes to **Yuketang DDL Helper** are documented in this file.
 
+## [0.3.0-beta] — Unreleased standalone connector
+
+- Added a Node.js CLI and stdio MCP server with nine shared course, deadline, material, export, and index operations.
+- Added same-origin session handling, redirect checks, and an atomic local index scoped by origin and profile. The browser extension keeps its separate v0.2 release line.
+- The offline demo, mocked network behavior, clean package installation, and MCP stdio passed. Real-account validation is pending.
+
 ## [0.2.0-beta] — 2026-11-24
 
 ### Changjiang live calibration (2026-11-25)
