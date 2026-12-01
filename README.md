@@ -89,7 +89,7 @@ npm run package   # 输出 release/yuketang-ddl-helper-v0.2.0-beta.zip
 
 - **v0.1**：全课程 DDL 聚合看板 + 截止待定/个人目标 DDL + RFC 5545 `.ics` + 快捷 Prompt 打包。
 - **v0.2（当前）**：统一课程资源数据模型（`schemaVersion: 0.2.0`）+ 资源发现与批量下载 + 图片课件合 PDF + AI-Ready 知识库 / NotebookLM / AI Context Pack 导出 + 本地 SHA-256 增量索引 + MCP-ready 领域服务解耦。
-- **v0.3（本地候选）**：独立 MCP Server 与 CLI。支持本地 stdio MCP 的 AI 客户端可以用自然语言查询、下载和导出课程资料。详见 [接入与使用指南](docs/NODE_CONNECTOR.md)。
+- **v0.3（已合入主干，免 Cookie 浏览器桥接 + 独立 MCP / CLI）**：独立 Node.js CLI 与 stdio MCP Server，并通过本机 `127.0.0.1` WebSocket 桥接复用已登录浏览器会话（零新增扩展权限、Cookie 永不离开浏览器）。已在长江雨课堂实测 72 门课程查询、单课课件发现、42 页幻灯片合成 PDF 与知识库 ZIP 导出。详见 [接入与使用指南](docs/NODE_CONNECTOR.md)。
 
 ---
 
