@@ -114,7 +114,12 @@ export function createApplication(options: ApplicationOptions) {
   // The CLI passes the environment configuration directly. MCP resolves the flag to a running bridge.
   if (options.bridge === true && !options.demo) throw resourceError('bridge-offline');
   const bridge = typeof options.bridge === 'object' ? options.bridge : undefined;
-  const { origin, sourcePlatform, resource, download, loadIndex, saveIndex } = createNodeServices({ ...options, bridge });
+  const { origin, sourcePlatform, resource, download, loadIndex, saveIndex, syncBridgeCourses } =
+    createNodeServices({ ...options, bridge });
+  const lazyBridgeSync = !options.demo && !!bridge?.discoverResources;
+  let coursesLoaded = false;
+  let fullSynced = false;
+  const hydratedCourses = new Set<string>();
   const outputDir = resolve(options.outputDir);
   let queue = Promise.resolve();
 
@@ -124,9 +129,44 @@ export function createApplication(options: ApplicationOptions) {
     return course;
   }
 
+  async function ensureBridgeCourses(refresh?: boolean, signal?: AbortSignal) {
+    if (coursesLoaded && !refresh) return;
+    const snapshot = await syncBridgeCourses(signal);
+    if (snapshot.error) throw resourceError(snapshot.error);
+    coursesLoaded = true;
+    hydratedCourses.clear();
+    fullSynced = false;
+  }
+
+  async function requireHydratedCourse(id: string, refresh?: boolean, signal?: AbortSignal) {
+    if (lazyBridgeSync) await ensureBridgeCourses(false, signal);
+    const course = await requireCourse(id, signal);
+    if (!lazyBridgeSync || (!refresh && (fullSynced || hydratedCourses.has(id)))) return course;
+    const snapshot = await resource.syncResources({ courseIds: [id], signal });
+    if (snapshot.error) throw resourceError(snapshot.error);
+    if (!snapshot.failedCourses && snapshot.courses.some(item => item.id === id)) {
+      hydratedCourses.add(id);
+      return requireCourse(id, signal);
+    }
+    fullSynced = false;
+    hydratedCourses.delete(id);
+    return course;
+  }
+
   async function execute(name: ToolName, args: CommandArgs, signal?: AbortSignal): Promise<unknown> {
     signal?.throwIfAborted();
-    if (args.refresh ?? (name === 'get_changes_since')) {
+    if (lazyBridgeSync) {
+      if (name === 'list_courses' || name === 'get_course') {
+        await ensureBridgeCourses(args.refresh, signal);
+      } else if ((name === 'get_upcoming_deadlines' && (args.refresh || !fullSynced)) ||
+          (name === 'get_changes_since' && (args.refresh !== false || !fullSynced))) {
+        const snapshot = await resource.syncResources({ signal });
+        if (snapshot.error) throw resourceError(snapshot.error);
+        coursesLoaded = true;
+        fullSynced = snapshot.failedCourses === 0;
+        if (fullSynced) hydratedCourses.clear();
+      }
+    } else if (args.refresh ?? (name === 'get_changes_since')) {
       const snapshot = await resource.syncResources({ signal });
       if (snapshot.error) throw resourceError(snapshot.error);
     }
@@ -135,19 +175,19 @@ export function createApplication(options: ApplicationOptions) {
       case 'list_courses': return resource.listCourses(signal);
       case 'get_course': return requireCourse(args.courseId!, signal);
       case 'list_assignments': {
-        const { id } = await requireCourse(args.courseId!, signal);
+        const { id } = await requireHydratedCourse(args.courseId!, args.refresh, signal);
         const [assignments, exams] = await Promise.all([resource.listAssignments(id, signal), resource.listExams(id, signal)]);
         return { assignments, exams };
       }
       case 'get_upcoming_deadlines': return resource.getUpcomingDeadlines(args.withinHours, signal);
       case 'list_course_materials': {
-        const { id } = await requireCourse(args.courseId!, signal);
+        const { id } = await requireHydratedCourse(args.courseId!, args.refresh, signal);
         return resource.listMaterials(id, signal);
       }
       case 'get_sync_status': return resource.getSyncStatus();
       case 'get_changes_since': return resource.getChangesSince(args.since!, signal);
       case 'download_material': {
-        const { id } = await requireCourse(args.courseId!, signal);
+        const { id } = await requireHydratedCourse(args.courseId!, args.refresh, signal);
         const material = (await resource.listMaterials(id, signal)).find(item => item.resourceKey === args.resourceKey);
         if (!material) throw new ApplicationError('material-not-found');
         const result = await download.downloadMaterial(material, { signal, mergeSlideImagesToPdf: true, skipAlreadyDownloaded: false });
@@ -167,7 +207,7 @@ export function createApplication(options: ApplicationOptions) {
         return { path: output.path, resourceKey: material.resourceKey, size: result.size, checksum: result.checksum };
       }
       case 'export_course': {
-        const course = await requireCourse(args.courseId!, signal);
+        const course = await requireHydratedCourse(args.courseId!, args.refresh, signal);
         const mode = args.mode ?? 'knowledge-base';
         const [materials, assignments, exams, announcements] = await Promise.all([
           resource.listMaterials(course.id, signal), resource.listAssignments(course.id, signal),

@@ -1,15 +1,20 @@
 import type { CourseInfo, PlatformInfo } from '../types';
 import { detectPlatform } from '../core/platform/detector';
-import { sanitizeResourceUrl } from '../core/resources/adapter';
+import { sanitizeMetadata, sanitizeResourceUrl } from '../core/resources/adapter';
 import { redactCredentialText } from '../core/resources/naming';
 import {
   BRIDGE_AUTH_TIMEOUT_MS,
+  BRIDGE_DISCOVERY_TIMEOUT_MS,
+  BRIDGE_FETCH_TIMEOUT_MS,
   BRIDGE_MAX_FRAME_BYTES,
+  BRIDGE_MAX_MATERIAL_BYTES,
   BRIDGE_PROTOCOL_VERSION,
   BRIDGE_REQUEST_TIMEOUT_MS,
   BRIDGE_STORAGE_KEY,
   BRIDGE_WS_PATH,
+  type BridgeAction,
   type BridgeClientMessage,
+  type BridgeDiscoverResourcesResult,
   type BridgeErrorCode,
   type BridgeTabServerMessage,
   type ExtensionBridgeConfig,
@@ -19,7 +24,15 @@ import {
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 const AUTH_FAILED_KEY = BRIDGE_STORAGE_KEY + ':auth-failed';
 const RECONNECT_DELAYS = [2000, 5000, 10000, 20000];
-const TAB_ERRORS = new Set<unknown>(['unauthorized', 'network-error', 'http-error', 'invalid-response']);
+const TAB_ERRORS = new Set<unknown>([
+  'unauthorized', 'not-found', 'size-limit-exceeded', 'network-error', 'http-error', 'invalid-response',
+]);
+const REQUEST_TIMEOUTS: Record<BridgeAction, number> = {
+  list_courses: BRIDGE_REQUEST_TIMEOUT_MS,
+  discover_resources: BRIDGE_DISCOVERY_TIMEOUT_MS,
+  fetch_material_bytes: BRIDGE_FETCH_TIMEOUT_MS,
+};
+const SLIDE_CDN = 'https://yangtse-pri-ups.yuketang.cn';
 
 type Socket = Pick<WebSocket, 'addEventListener' | 'send' | 'close'>;
 
@@ -46,6 +59,7 @@ interface Connection {
 
 interface PendingRequest {
   id: string;
+  action: BridgeAction;
   port: chrome.runtime.Port;
   platform: PlatformInfo;
   timer: ReturnType<typeof setTimeout>;
@@ -75,7 +89,7 @@ function readConfig(input: unknown): ExtensionBridgeConfig | undefined {
   return { enabled: true, port: config.port, token: config.token };
 }
 
-function safeCourseUrl(value: unknown, origin: string): string | undefined {
+function safeCourseUrl(value: unknown, origin: string, redact = redactCredentialText): string | undefined {
   const safeUrl = sanitizeResourceUrl(value, origin);
   if (!safeUrl) return;
   const url = new URL(safeUrl);
@@ -84,7 +98,7 @@ function safeCourseUrl(value: unknown, origin: string): string | undefined {
   url.hash = '';
   try {
     const path = decodeURIComponent(url.pathname);
-    if (redactCredentialText(path) === path) return url.href;
+    if (redact(path) === path) return url.href;
   } catch {
     // Ignore malformed URL escapes.
   }
@@ -107,8 +121,133 @@ function projectCourse(value: unknown, origin: string): CourseInfo | undefined {
   };
 }
 
-function failure(id: string, errorCode: BridgeErrorCode): BridgeClientMessage {
-  return { type: 'response', id, ok: false, action: 'list_courses', errorCode };
+function parseBridgeHttpsUrl(value: unknown): URL | undefined {
+  // Check the raw authority too: URL normalizes away an explicit :443 and empty userinfo.
+  if (typeof value !== 'string' || /\p{Cc}/u.test(value) ||
+      !/^https:\/\/[^/?#\\:@\s]+(?=[/?#]|$)/i.test(value)) return;
+  try {
+    return new URL(value);
+  } catch {
+    return undefined;
+  }
+}
+
+function isCourseIdList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= 200 && value.every(id =>
+    typeof id === 'string' && id.trim().length > 0 && id.length <= 128 && !/\p{Cc}/u.test(id),
+  );
+}
+
+function redactDiscoveryText(value: string): string {
+  return redactCredentialText(value.replace(/\b(?:cookie|set-cookie)\s*=\s*[^\r\n]*/gi, '[\u5df2\u7701\u7565\u51ed\u636e]'));
+}
+
+function safeDownloadUrl(value: unknown, origin: string): value is string {
+  const url = parseBridgeHttpsUrl(value);
+  if (!url || (url.origin !== origin && url.origin !== SLIDE_CDN)) return false;
+  // Keep signed download URLs intact, but never relay session/cookie fields.
+  try {
+    const pathAndFragment = decodeURIComponent(url.pathname + url.hash);
+    if (redactDiscoveryText(pathAndFragment) !== pathAndFragment) return false;
+    for (const [key, value] of url.searchParams) {
+      if (/^(?:cookie|set-cookie|csrf[-_]?token|session[-_]?id|authorization|password)$/i.test(key) ||
+          redactDiscoveryText(value) !== value) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const DISCOVERY_FIELDS = new Set([
+  'id', 'classroomId', 'name', 'teacher', 'term', 'description', 'sourcePlatform', 'sourceOrigin',
+  'updatedAt', 'resourceKey', 'courseId', 'courseName', 'chapterId', 'chapterTitle', 'title',
+  'type', 'publishedAt', 'mimeType', 'filename', 'size', 'checksum', 'localPath', 'downloadStatus',
+  'experimental', 'isNew', 'kind', 'status', 'deadline', 'isCustomDeadline', 'summary', 'score',
+  'totalScore', 'content', 'index', 'width', 'height', 'note',
+]);
+
+function projectResourceFields(row: Record<string, unknown>): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (DISCOVERY_FIELDS.has(key)) {
+      if (typeof value === 'string') fields[key] = redactDiscoveryText(value);
+      else if (value === null || typeof value === 'boolean' ||
+        (typeof value === 'number' && Number.isFinite(value))) fields[key] = value;
+    }
+  }
+  return fields;
+}
+
+function projectResource(row: Record<string, unknown>, origin: string, includeAttachments = false) {
+  const fields = projectResourceFields(row);
+  const sourceUrl = safeCourseUrl(row.sourceUrl, origin, redactDiscoveryText);
+  if (sourceUrl) fields.sourceUrl = sourceUrl;
+  if (safeDownloadUrl(row.downloadUrl, origin)) fields.downloadUrl = row.downloadUrl;
+  if (Array.isArray(row.slideImages)) {
+    fields.slideImages = row.slideImages.flatMap(value => {
+      const slide = asRecord(value);
+      return slide && safeDownloadUrl(slide.url, origin)
+        ? [{ ...projectResourceFields(slide), url: slide.url }]
+        : [];
+    });
+  }
+  if (includeAttachments && Array.isArray(row.attachments)) {
+    fields.attachments = row.attachments.flatMap(value => {
+      const attachment = asRecord(value);
+      return attachment ? [projectResource(attachment, origin)] : [];
+    });
+  }
+  const metadata = sanitizeMetadata(asRecord(row.metadata));
+  if (metadata) fields.metadata = Object.fromEntries(Object.entries(metadata).map(([key, value]) => [
+    key, typeof value === 'string' ? redactDiscoveryText(value) : value,
+  ]));
+  return fields;
+}
+
+function projectDiscovery(value: unknown, platform: PlatformInfo): BridgeDiscoverResourcesResult | undefined {
+  const discovery = asRecord(value);
+  if (!discovery || discovery.origin !== platform.origin || typeof discovery.syncedAt !== 'string' ||
+      typeof discovery.failedCourses !== 'number' || !Number.isSafeInteger(discovery.failedCourses) ||
+      discovery.failedCourses < 0) return;
+
+  const result = {
+    origin: platform.origin,
+    sourcePlatform: platform.label,
+    syncedAt: redactDiscoveryText(discovery.syncedAt),
+    failedCourses: discovery.failedCourses,
+  };
+  const rows: Record<string, Record<string, unknown>[]> = {};
+  for (const key of ['courses', 'materials', 'assignments', 'exams', 'announcements']) {
+    const entries = discovery[key];
+    if (!Array.isArray(entries)) return;
+    const projected = [];
+    for (const value of entries) {
+      const row = asRecord(value);
+      if (!row) return;
+      projected.push(projectResource(row, platform.origin, key === 'announcements'));
+    }
+    rows[key] = projected;
+  }
+  return { ...result, ...rows } as BridgeDiscoverResourcesResult;
+}
+
+function isSafeMimeType(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 255 && value === value.trim() &&
+    /^[\w!#$%&'*+.^`|~-]+\/[\w!#$%&'*+.^`|~-]+$/.test(value) &&
+    !/^(?:text\/html|application\/xhtml\+xml)$/i.test(value);
+}
+
+function isMaterialBase64(value: unknown): value is string {
+  if (typeof value !== 'string' || !value.length || value.length % 4 !== 0 ||
+      value.length > Math.ceil(BRIDGE_MAX_MATERIAL_BYTES / 3) * 4) return false;
+  const padding = value.endsWith('==') ? 2 : Number(value.endsWith('='));
+  return value.length / 4 * 3 - padding <= BRIDGE_MAX_MATERIAL_BYTES &&
+    !/[^A-Za-z0-9+/]/.test(value.slice(0, value.length - padding));
+}
+
+function failure(id: string, errorCode: BridgeErrorCode, action: BridgeAction = 'list_courses'): BridgeClientMessage {
+  return { type: 'response', id, ok: false, action, errorCode };
 }
 
 export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {}) {
@@ -158,12 +297,17 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
     };
   }
 
+  function isSafeResponseFrame(frame: string): boolean {
+    return (!config || !frame.includes(config.token)) && frame.length <= BRIDGE_MAX_FRAME_BYTES &&
+      encoder.encode(frame).byteLength <= BRIDGE_MAX_FRAME_BYTES;
+  }
+
   function send(current: Connection, message: BridgeClientMessage) {
     if (connection !== current || !current.opened) return;
     let frame = JSON.stringify(message);
-    if (message.type === 'response' && message.ok &&
-      (encoder.encode(frame).byteLength > BRIDGE_MAX_FRAME_BYTES || (config && frame.includes(config.token)))) {
-      frame = JSON.stringify(failure(message.id, 'invalid-response'));
+    if (message.type === 'response' && !isSafeResponseFrame(frame)) {
+      frame = JSON.stringify(failure(message.id, 'invalid-response', message.action));
+      if (!isSafeResponseFrame(frame)) return;
     }
     try {
       current.socket.send(frame);
@@ -184,7 +328,7 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
     const request = takeRequest(tabRequestId);
     if (!request || !connection) return;
     if (errorCode === 'yuketang-tab-not-open') lastError = errorCode;
-    send(connection, failure(request.id, errorCode));
+    send(connection, failure(request.id, errorCode, request.action));
   }
 
   function closeConnection() {
@@ -222,23 +366,48 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
   function forwardRequest(current: Connection, message: Record<string, unknown>) {
     const { id, action, origin } = message;
     if (typeof id !== 'string' || !id) return;
-    if (action !== 'list_courses') {
+    if (action !== 'list_courses' && action !== 'discover_resources' && action !== 'fetch_material_bytes') {
       send(current, failure(id, 'bridge-unsupported-action'));
       return;
     }
+    const { courseIds, url } = message;
+    // A late response from an earlier socket must never satisfy a new request.
+    const tabRequestId = String(++nextTabRequestId);
+    const requestBase = { type: 'TAB_REQUEST', id: tabRequestId } as const;
+    let request: BridgeTabServerMessage;
+    let downloadOrigin: string | undefined;
+    if (action === 'discover_resources' && courseIds !== undefined) {
+      if (!isCourseIdList(courseIds)) {
+        send(current, failure(id, 'invalid-response', action));
+        return;
+      }
+      request = { ...requestBase, action, courseIds };
+    } else if (action === 'fetch_material_bytes') {
+      const parsedUrl = parseBridgeHttpsUrl(url);
+      if (typeof url !== 'string' || !parsedUrl || (origin !== undefined && parsedUrl.origin !== origin)) {
+        send(current, failure(id, 'invalid-response', action));
+        return;
+      }
+      downloadOrigin = parsedUrl.origin;
+      request = { ...requestBase, action, url };
+    } else {
+      request = { ...requestBase, action };
+    }
+
     const tab = [...tabs].reverse().find(([, platform]) => origin === undefined || platform.origin === origin);
     if (!tab) {
       lastError = 'yuketang-tab-not-open';
-      send(current, failure(id, lastError));
+      send(current, failure(id, lastError, action));
       return;
     }
     const [port, platform] = tab;
+    if (downloadOrigin !== undefined && downloadOrigin !== platform.origin) {
+      send(current, failure(id, 'invalid-response', action));
+      return;
+    }
 
-    // A late response from an earlier socket must never satisfy a new request.
-    const tabRequestId = String(++nextTabRequestId);
-    const timer = setTimer(() => finishRequest(tabRequestId, 'bridge-timeout'), BRIDGE_REQUEST_TIMEOUT_MS);
-    pending.set(tabRequestId, { id, port, platform, timer });
-    const request: BridgeTabServerMessage = { type: 'TAB_REQUEST', id: tabRequestId, action };
+    const timer = setTimer(() => finishRequest(tabRequestId, 'bridge-timeout'), REQUEST_TIMEOUTS[action]);
+    pending.set(tabRequestId, { id, action, port, platform, timer });
     try {
       port.postMessage(request);
     } catch {
@@ -323,24 +492,34 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
   }
 
   function relayTabResponse(port: chrome.runtime.Port, message: Record<string, unknown>) {
-    if (typeof message.id !== 'string' || message.action !== 'list_courses') return;
+    if (typeof message.id !== 'string') return;
     const request = pending.get(message.id);
-    if (request?.port !== port || !connection?.authenticated) return;
+    if (request?.port !== port || message.action !== request.action || !connection?.authenticated) return;
     takeRequest(message.id);
-    const { id, platform } = request;
-    let response = failure(id, 'invalid-response');
+    const { id, action, platform } = request;
+    let response = failure(id, 'invalid-response', action);
     if (message.ok === false && TAB_ERRORS.has(message.errorCode)) {
-      response = failure(id, message.errorCode as BridgeErrorCode);
-    } else if (message.ok === true && message.origin === platform.origin && Array.isArray(message.courses)) {
-      const courses = message.courses.map(course => projectCourse(course, platform.origin));
-      if (courses.every(course => course !== undefined)) {
-        response = {
-          type: 'response', id, ok: true, action: 'list_courses',
-          origin: platform.origin, sourcePlatform: platform.label, courses,
-        };
-        if (lastError === 'yuketang-tab-not-open') lastError = undefined;
+      response = failure(id, message.errorCode as BridgeErrorCode, action);
+    } else if (message.ok === true) {
+      if (action === 'list_courses' && message.origin === platform.origin && Array.isArray(message.courses)) {
+        const courses = message.courses.map(course => projectCourse(course, platform.origin));
+        if (courses.every(course => course !== undefined)) {
+          response = {
+            type: 'response', id, ok: true, action,
+            origin: platform.origin, sourcePlatform: platform.label, courses,
+          };
+        }
+      } else if (action === 'discover_resources') {
+        const discovery = projectDiscovery(message.discovery, platform);
+        if (discovery) response = { type: 'response', id, ok: true, action, discovery };
+      } else if (action === 'fetch_material_bytes') {
+        const { status, mimeType, bytesBase64 } = message;
+        if (status === 200 && isSafeMimeType(mimeType) && isMaterialBase64(bytesBase64)) {
+          response = { type: 'response', id, ok: true, action, status, mimeType, bytesBase64 };
+        }
       }
     }
+    if (response.type === 'response' && response.ok && lastError === 'yuketang-tab-not-open') lastError = undefined;
     send(connection, response);
   }
 

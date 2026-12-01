@@ -7,10 +7,13 @@ import { detectPlatform } from '../core/platform/detector';
 import { redactCredentialText } from '../core/resources/naming';
 import type { CourseInfo } from '../types';
 import {
-  BRIDGE_AUTH_TIMEOUT_MS, BRIDGE_HEARTBEAT_INTERVAL_MS, BRIDGE_MAX_FRAME_BYTES,
+  BRIDGE_AUTH_TIMEOUT_MS, BRIDGE_DISCOVERY_TIMEOUT_MS, BRIDGE_FETCH_TIMEOUT_MS,
+  BRIDGE_HEARTBEAT_INTERVAL_MS, BRIDGE_MAX_FRAME_BYTES, BRIDGE_MAX_MATERIAL_BYTES,
   BRIDGE_PROTOCOL_VERSION, BRIDGE_REQUEST_TIMEOUT_MS, BRIDGE_WS_PATH,
-  type BridgeErrorCode, type BridgeListCoursesResult, type BridgeServerMessage,
+  type BridgeDiscoverResourcesResult, type BridgeErrorCode, type BridgeFetchMaterialBytesResult,
+  type BridgeListCoursesResult, type BridgeServerMessage,
 } from '../types/bridge';
+import type { Announcement, Assignment, Course, CourseMaterial, Exam, SlidePageAsset } from '../types/resources';
 import {
   bindBridgeExtensionOrigin, formatPairingCode, isBridgeExtensionOrigin, loadOrCreateBridgePairingState,
 } from './bridgeStore';
@@ -19,7 +22,8 @@ const websocketGuid = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const forbidden = 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n';
 const responseErrorCodes: ReadonlySet<string> = new Set<BridgeErrorCode>([
   'bridge-offline', 'bridge-auth-failed', 'bridge-timeout', 'bridge-unsupported-action',
-  'yuketang-tab-not-open', 'unauthorized', 'network-error', 'http-error', 'invalid-response',
+  'yuketang-tab-not-open', 'unauthorized', 'not-found', 'size-limit-exceeded',
+  'network-error', 'http-error', 'invalid-response',
 ]);
 
 function rejectHttp(_: IncomingMessage, response: ServerResponse): void {
@@ -153,29 +157,43 @@ function validCloseCode(code: number): boolean {
     (code >= 3000 && code <= 4999);
 }
 
-function projectResponse(
+const invalidResponse = () => new BridgeOperationError('invalid-response');
+const unsafeCharacters = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u;
+const userinfoText = /\/\/[^\s/]*@/u;
+export const bridgeSlideCdn = 'https://yangtse-pri-ups.yuketang.cn';
+
+export function parseBridgeHttpsUrl(value: unknown): URL | undefined {
+  // The URL parser normalizes away an explicit :443, so check the raw authority too.
+  if (typeof value !== 'string' || !value.isWellFormed() ||
+      !/^https:\/\/[^/:?#@\\\s]+(?:[/?#]|$)/i.test(value) || unsafeCharacters.test(value)) return;
+  const url = URL.parse(value);
+  if (url?.protocol === 'https:' && !url.username && !url.password && !url.port) return url;
+}
+
+function hasCredential(value: string, pairingToken: string): boolean {
+  return value.includes(pairingToken) || redactCredentialText(value) !== value || userinfoText.test(value) ||
+    /\b(?:cookie|set-cookie|authorization|proxy-authorization)\s*=/i.test(value);
+}
+
+function isSafeId(value: unknown, pairingToken: string): value is string {
+  return typeof value === 'string' && !!value.trim() && value.isWellFormed() &&
+    !unsafeCharacters.test(value) && !value.includes('://') && !hasCredential(value, pairingToken);
+}
+
+function projectCourses(
   message: Record<string, unknown>, origin: string, pairingToken: string,
 ): BridgeListCoursesResult {
-  const invalid = () => new BridgeOperationError('invalid-response');
-  if (message.action !== 'list_courses') throw invalid();
-  if (message.ok === false) {
-    if (typeof message.errorCode !== 'string' || !responseErrorCodes.has(message.errorCode)) throw invalid();
-    throw new BridgeOperationError(message.errorCode as BridgeErrorCode);
-  }
+  const invalid = invalidResponse;
   const platform = typeof message.origin === 'string' ? detectPlatform(message.origin) : null;
   if (message.ok !== true || message.origin !== origin || platform?.origin !== origin ||
       typeof message.sourcePlatform !== 'string' || !message.sourcePlatform.trim() ||
       !Array.isArray(message.courses)) throw invalid();
 
-  const safeId = (value: unknown): value is string =>
-    typeof value === 'string' && !!value.trim() && value.isWellFormed() &&
-    !/[\p{Cc}\u202a-\u202e\u2066-\u2069]|(?:\/\/)[^\s/]*@/u.test(value) &&
-    !value.includes('://') && !value.includes(pairingToken) && redactCredentialText(value) === value;
+  const safeId = (value: unknown): value is string => isSafeId(value, pairingToken);
   const cleanText = (value: unknown): string | undefined => {
     if (typeof value !== 'string' || !value.isWellFormed()) return undefined;
     const normalized = value.replace(/[\t\r\n]+/g, ' ').trim();
-    if (!normalized || /[\p{Cc}\u202a-\u202e\u2066-\u2069]|(?:\/\/)[^\s/]*@/u.test(normalized) ||
-        normalized.includes(pairingToken) || redactCredentialText(normalized) !== normalized) return undefined;
+    if (!normalized || unsafeCharacters.test(normalized) || hasCredential(normalized, pairingToken)) return undefined;
     return normalized;
   };
   const courses = message.courses.map((course: unknown): CourseInfo => {
@@ -191,6 +209,186 @@ function projectResponse(
     };
   });
   return { origin, sourcePlatform: platform.label, courses };
+}
+
+function validated<T>(value: unknown, check: (value: unknown) => value is T): T {
+  if (!check(value)) throw invalidResponse();
+  return value;
+}
+
+function optional<T>(value: unknown, project: (value: unknown) => T): T | undefined {
+  return value === undefined ? undefined : project(value);
+}
+
+function projectArray<T>(value: unknown, project: (value: unknown) => T): T[] {
+  return validated(value, Array.isArray).map(project);
+}
+
+function oneOf<const T extends string>(values: readonly T[], value: unknown): T {
+  return validated(value, (item): item is T => values.some(candidate => candidate === item));
+}
+
+const materialTypes = [
+  'slides', 'pdf', 'ppt', 'document', 'attachment', 'image_slides',
+  'video_meta', 'announcement_attachment', 'other',
+] as const;
+const downloadStatuses = ['not_downloaded', 'downloading', 'downloaded', 'updated', 'failed', 'unavailable'] as const;
+const homeworkStatuses = ['pending', 'submitted', 'expired'] as const;
+
+function isDateTime(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const date = /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value);
+  if (!date || !Number.isFinite(Date.parse(value))) return false;
+  const day = new Date(date[1] + '-' + date[2] + '-' + date[3] + 'T00:00:00Z');
+  return day.getUTCDate() === Number(date[3]);
+}
+
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
+const isScore = (value: unknown): value is number | null =>
+  value === null || (typeof value === 'number' && Number.isFinite(value));
+const mimeTypePattern = /^[\w!#$%&'*+.^\x60|~-]+\/[\w!#$%&'*+.^\x60|~-]+(?: *; *[\w!#$%&'*+.^\x60|~-]+=(?:[\w!#$%&'*+.^\x60|~-]+|"[^"\\\r\n]*"))*$/;
+
+function isSafeMimeType(value: unknown, pairingToken: string): value is string {
+  return typeof value === 'string' && value.length <= 256 && /^[\x20-\x7e]+$/.test(value) &&
+    mimeTypePattern.test(value) && !hasCredential(value, pairingToken);
+}
+
+function projectDiscovery(value: unknown, origin: string, pairingToken: string): BridgeDiscoverResourcesResult {
+  const discovery = validated(value, isRecord);
+  const platform = detectPlatform(origin);
+  if (discovery.origin !== origin || platform?.origin !== origin) throw invalidResponse();
+
+  function projectText(raw: unknown, multiline = false): string {
+    if (typeof raw !== 'string' || !raw.isWellFormed() || hasCredential(raw, pairingToken)) throw invalidResponse();
+    const cleaned = (multiline ? raw.replace(/\r\n?/g, '\n') : raw.replace(/[\t\r\n]+/g, ' '))
+      .replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, char => multiline && char === '\n' ? '\n' : '')
+      .trim();
+    if (hasCredential(cleaned, pairingToken)) throw invalidResponse();
+    return cleaned;
+  }
+
+  function label(value: unknown): string {
+    const cleaned = projectText(value);
+    if (!cleaned) throw invalidResponse();
+    return cleaned;
+  }
+
+  const id = (value: unknown) => validated(value, (item): item is string => isSafeId(item, pairingToken));
+  const date = (value: unknown) =>
+    validated(value, (item): item is string => isDateTime(item) && !hasCredential(item, pairingToken));
+  const count = (value: unknown) => validated(value, isCount);
+  const bool = (value: unknown) => validated(value, isBoolean);
+  const mime = (value: unknown) => validated(value, (item): item is string => isSafeMimeType(item, pairingToken));
+  const multiline = (value: unknown) => projectText(value, true);
+  const sourcePlatform = platform.label;
+
+  function safeUrl(raw: unknown): URL | undefined {
+    if (typeof raw !== 'string' || raw.includes(pairingToken)) return;
+    const url = parseBridgeHttpsUrl(raw);
+    if (!url || (url.origin !== origin && url.origin !== bridgeSlideCdn)) return;
+    // Allow signed CDN download query params on bridgeSlideCdn, while strictly blocking credential params.
+    try {
+      const pathAndHash = decodeURIComponent(url.pathname + url.hash);
+      if (hasCredential(pathAndHash, pairingToken)) return;
+      const blockedKeys = url.origin === bridgeSlideCdn
+        ? /^(?:cookie|set-cookie|csrf[-_]?token|session[-_]?id|authorization|password)$/i
+        : /^(?:cookie|set-cookie|csrf[-_]?token|session[-_]?id|(?:access|refresh|auth)[-_]?token|token|authorization|password|secret|jwt|api[-_]?key)$/i;
+      for (const [key, paramValue] of url.searchParams) {
+        if (blockedKeys.test(key) || hasCredential(paramValue, pairingToken)) return;
+      }
+      return url;
+    } catch {
+      return;
+    }
+  }
+
+  function projectPage(value: unknown): SlidePageAsset[] {
+    const page = validated(value, isRecord);
+    const url = safeUrl(page.url);
+    if (!url) return [];
+    return [{
+      url: url.href, index: count(page.index), width: optional(page.width, count), height: optional(page.height, count),
+      mimeType: optional(page.mimeType, mime), note: optional(page.note, projectText),
+    }];
+  }
+
+  function entity(row: Record<string, unknown>) {
+    return {
+      id: id(row.id), resourceKey: id(row.resourceKey), courseId: id(row.courseId), title: label(row.title),
+      sourcePlatform, sourceUrl: safeUrl(row.sourceUrl)?.href,
+      updatedAt: optional(row.updatedAt, date), publishedAt: optional(row.publishedAt, date),
+    };
+  }
+
+  function projectMaterial(value: unknown): CourseMaterial {
+    const row = validated(value, isRecord);
+    const pages = optional(row.slideImages, items => projectArray(items, projectPage).flat());
+    return {
+      ...entity(row),
+      classroomId: optional(row.classroomId, id), courseName: optional(row.courseName, projectText),
+      chapterId: optional(row.chapterId, id), chapterTitle: optional(row.chapterTitle, projectText),
+      type: oneOf(materialTypes, row.type), downloadStatus: oneOf(downloadStatuses, row.downloadStatus),
+      downloadUrl: safeUrl(row.downloadUrl)?.href, slideImages: pages?.length ? pages : undefined,
+      mimeType: optional(row.mimeType, mime), filename: optional(row.filename, projectText),
+      size: optional(row.size, count), checksum: optional(row.checksum, id),
+      experimental: optional(row.experimental, bool), isNew: optional(row.isNew, bool),
+    };
+  }
+
+  function projectDeadline(row: Record<string, unknown>): Exam {
+    return {
+      ...entity(row), courseName: label(row.courseName), status: oneOf(homeworkStatuses, row.status),
+      deadline: row.deadline === null ? null : date(row.deadline), summary: optional(row.summary, multiline),
+      isCustomDeadline: optional(row.isCustomDeadline, bool),
+      score: optional(row.score, value => validated(value, isScore)),
+      totalScore: optional(row.totalScore, value => validated(value, isScore)),
+    };
+  }
+
+  label(discovery.sourcePlatform);
+  const courses = projectArray(discovery.courses, (value): Course => {
+    const row = validated(value, isRecord);
+    return {
+      id: id(row.id), name: label(row.name), classroomId: optional(row.classroomId, id),
+      teacher: optional(row.teacher, projectText), term: optional(row.term, projectText),
+      description: optional(row.description, multiline), sourcePlatform, sourceOrigin: origin,
+      sourceUrl: safeUrl(row.sourceUrl)?.href, updatedAt: optional(row.updatedAt, date),
+    };
+  });
+  const assignments = projectArray(discovery.assignments, (value): Assignment => {
+    const row = validated(value, isRecord);
+    return { ...projectDeadline(row), kind: oneOf(['homework', 'quiz', 'other'], row.kind) };
+  });
+  const exams = projectArray(discovery.exams, value => projectDeadline(validated(value, isRecord)));
+  const announcements = projectArray(discovery.announcements, (value): Announcement => {
+    const row = validated(value, isRecord);
+    return {
+      ...entity(row), courseName: label(row.courseName), content: optional(row.content, multiline),
+      attachments: optional(row.attachments, items => projectArray(items, projectMaterial)),
+    };
+  });
+  return {
+    origin, sourcePlatform, syncedAt: date(discovery.syncedAt), failedCourses: count(discovery.failedCourses),
+    courses, materials: projectArray(discovery.materials, projectMaterial), assignments, exams, announcements,
+  };
+}
+
+function projectMaterialBytes(message: Record<string, unknown>, pairingToken: string): BridgeFetchMaterialBytesResult {
+  const { status, mimeType, bytesBase64 } = message;
+  if (status !== 200 || !isSafeMimeType(mimeType, pairingToken) ||
+      typeof bytesBase64 !== 'string' || !bytesBase64.length || bytesBase64.length % 4 !== 0) throw invalidResponse();
+  const padding = bytesBase64.endsWith('==') ? 2 : bytesBase64.endsWith('=') ? 1 : 0;
+  const dataEnd = bytesBase64.length - padding;
+  // Enforce canonical base64, including zero padding bits, without decoding twice.
+  if (/[^A-Za-z0-9+/]/.test(padding ? bytesBase64.slice(0, dataEnd) : bytesBase64) ||
+      (padding === 2 && !/[AQgw]/.test(bytesBase64[dataEnd - 1])) ||
+      (padding === 1 && !/[AEIMQUYcgkosw048]/.test(bytesBase64[dataEnd - 1]))) throw invalidResponse();
+  if (bytesBase64.length / 4 * 3 - padding > BRIDGE_MAX_MATERIAL_BYTES) {
+    throw new BridgeOperationError('size-limit-exceeded');
+  }
+  return { status, mimeType, bytesBase64 };
 }
 
 interface PendingRequest {
@@ -418,46 +616,81 @@ export async function createBridgeServer({ stateDir, port }: { stateDir: string;
   }
   server.on('error', () => { void close(); });
 
+  type RequestMessage = Extract<BridgeServerMessage, { type: 'request' }>;
+
+  async function sendRequest(message: RequestMessage, timeoutMs: number, signal?: AbortSignal) {
+    const abortError = () => new DOMException('Bridge request cancelled', 'AbortError');
+    if (signal?.aborted) throw abortError();
+    const peer = active;
+    if (!peer || closing) throw new BridgeOperationError('bridge-offline');
+    const { id, action, origin } = message;
+    if (!origin || detectPlatform(origin)?.origin !== origin || !parseBridgeHttpsUrl(origin)) {
+      throw invalidResponse();
+    }
+    const response = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => fail(new BridgeOperationError('bridge-timeout')), timeoutMs);
+      const onAbort = () => fail(abortError());
+      function cleanup() {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        peer!.pending.delete(id);
+      }
+      function fail(error: Error) {
+        cleanup();
+        reject(error);
+      }
+      peer.pending.set(id, {
+        accept(response) {
+          cleanup();
+          resolve(response);
+        },
+        reject: fail,
+      });
+      signal?.addEventListener('abort', onAbort, { once: true });
+      try {
+        peer.send(message);
+      } catch {
+        fail(new BridgeOperationError('bridge-offline'));
+      }
+    });
+    if (signal?.aborted) throw abortError();
+    if (response.action !== action) throw invalidResponse();
+    if (response.ok === false) {
+      const { errorCode } = response;
+      if (typeof errorCode !== 'string' || !responseErrorCodes.has(errorCode)) throw invalidResponse();
+      throw new BridgeOperationError(errorCode as BridgeErrorCode);
+    }
+    if (response.ok !== true) throw invalidResponse();
+    return response;
+  }
+
   return {
     port: address.port,
     pairingCode: formatPairingCode({ port: address.port, token: state.token }),
     isConnected: () => active !== undefined && !closing,
     close,
     async listCourses(origin: string, signal?: AbortSignal): Promise<BridgeListCoursesResult> {
-      const abortError = () => new DOMException('Bridge request cancelled', 'AbortError');
-      if (signal?.aborted) throw abortError();
-      const peer = active;
-      if (!peer || closing) throw new BridgeOperationError('bridge-offline');
-      if (detectPlatform(origin)?.origin !== origin || new URL(origin).port) {
-        throw new BridgeOperationError('invalid-response');
-      }
-      return new Promise((resolve, reject) => {
-        const id = randomUUID();
-        const timer = setTimeout(() => fail(new BridgeOperationError('bridge-timeout')), BRIDGE_REQUEST_TIMEOUT_MS);
-        const onAbort = () => fail(abortError());
-        function cleanup() {
-          clearTimeout(timer);
-          signal?.removeEventListener('abort', onAbort);
-          peer!.pending.delete(id);
-        }
-        function fail(error: Error) {
-          cleanup();
-          reject(error);
-        }
-        peer.pending.set(id, {
-          accept(message) {
-            cleanup();
-            try {
-              resolve(projectResponse(message, origin, state.token));
-            } catch (error) {
-              reject(error);
-            }
-          },
-          reject: fail,
-        });
-        signal?.addEventListener('abort', onAbort, { once: true });
-        peer.send({ type: 'request', id, action: 'list_courses', origin });
-      });
+      const response = await sendRequest({
+        type: 'request', id: randomUUID(), action: 'list_courses', origin,
+      }, BRIDGE_REQUEST_TIMEOUT_MS, signal);
+      return projectCourses(response, origin, state.token);
+    },
+    async discoverResources(origin: string, courseIds?: string[], signal?: AbortSignal): Promise<BridgeDiscoverResourcesResult> {
+      if (courseIds !== undefined && (!Array.isArray(courseIds) ||
+          !Array.from(courseIds).every(id => isSafeId(id, state.token)))) throw invalidResponse();
+      const response = await sendRequest({
+        type: 'request', id: randomUUID(), action: 'discover_resources', origin,
+        ...(courseIds?.length ? { courseIds } : {}),
+      }, BRIDGE_DISCOVERY_TIMEOUT_MS, signal);
+      return projectDiscovery(response.discovery, origin, state.token);
+    },
+    async fetchMaterialBytes(origin: string, url: string, signal?: AbortSignal): Promise<BridgeFetchMaterialBytesResult> {
+      const parsed = parseBridgeHttpsUrl(url);
+      if (!parsed || parsed.origin !== origin) throw invalidResponse();
+      const response = await sendRequest({
+        type: 'request', id: randomUUID(), action: 'fetch_material_bytes', origin, url: parsed.href,
+      }, BRIDGE_FETCH_TIMEOUT_MS, signal);
+      return projectMaterialBytes(response, state.token);
     },
   };
 }
