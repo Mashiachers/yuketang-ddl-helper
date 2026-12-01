@@ -128,11 +128,19 @@ export interface StatsSummary {
   tbd: number;
 }
 
+import type { ExtensionBridgeStatus } from './bridge';
+
 export type ExtensionMessage =
   | { type: 'UPDATE_BADGE'; count: number; summary?: StatsSummary; origin?: string }
   | { type: 'GET_LATEST_SUMMARY'; origin?: string }
-  | { type: 'OPEN_URL'; url: string };
+  | { type: 'OPEN_URL'; url: string }
+  | { type: 'BRIDGE_GET_STATUS' }
+  | { type: 'BRIDGE_PAIR'; pairingCode: string }
+  | { type: 'BRIDGE_DISCONNECT' };
 
-export type ExtensionResponse = { ok: true; summary?: StatsSummary; origin?: string } | { ok: false; error: string };
+export type ExtensionResponse =
+  | { ok: true; summary?: StatsSummary; origin?: string; bridge?: ExtensionBridgeStatus }
+  | { ok: false; error: string; bridge?: ExtensionBridgeStatus };
 
+export * from './bridge';
 export * from './resources';

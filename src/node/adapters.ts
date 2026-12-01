@@ -4,7 +4,10 @@ import { discoverCourseResources } from '../core/resources/adapter';
 import { createDemoFileBytes, createDemoResourceDiscovery } from '../core/resources/demoResources';
 import { createDownloadService } from '../core/resources/downloadService';
 import type { SlideImageConverter } from '../core/resources/pdf';
-import { createResourceService } from '../core/resources/resourceService';
+import { createResourceService, type ResourceSyncOptions } from '../core/resources/resourceService';
+import type { BridgeListCoursesResult } from '../types/bridge';
+import type { ResourceDiscoveryResult } from '../types/resources';
+import { BridgeOperationError } from './bridgeServer';
 import { createIndexStorage } from './indexStorage';
 
 const slideCdn = 'https://yangtse-pri-ups.yuketang.cn';
@@ -94,32 +97,51 @@ export interface NodeServiceOptions {
   demo?: boolean;
   stateDir: string;
   profile?: string;
+  bridge?: { listCourses(origin: string, signal?: AbortSignal): Promise<BridgeListCoursesResult> };
 }
 
-export function createNodeServices({ origin: originInput, cookie = '', demo = false, stateDir, profile = 'default' }: NodeServiceOptions) {
+export function createNodeServices({
+  origin: originInput, cookie = '', demo = false, stateDir, profile = 'default', bridge,
+}: NodeServiceOptions) {
   const requestedOrigin = demo ? 'https://demo.yuketang.cn' : originInput ?? 'https://changjiang.yuketang.cn';
-  const platform = detectPlatform(requestedOrigin, demo ? '' : cookie);
+  const platform = detectPlatform(requestedOrigin, demo || bridge ? '' : cookie);
   if (!platform || !isHttps(new URL(requestedOrigin)) ||
       ![platform.origin, platform.origin + '/'].includes(requestedOrigin)) {
     throw new Error('Expected a Yuketang HTTPS origin');
   }
-  if (!demo && (!/^[\x20-\x7e]{1,16384}$/.test(cookie) || !cookie.trim() || !cookie.includes('='))) {
+  if (!demo && !bridge && (!/^[\x20-\x7e]{1,16384}$/.test(cookie) || !cookie.trim() || !cookie.includes('='))) {
     throw new Error('A valid local Yuketang Cookie is required');
   }
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(profile)) throw new Error('Invalid local profile name');
   const origin = platform.origin;
   const sourcePlatform = demo ? 'demo' : platform.label;
   const { loadIndex, saveIndex } = createIndexStorage(resolve(stateDir), profile, origin, sourcePlatform);
-  const metadataFetch = createNodeFetch(origin, cookie, 'metadata');
+  const metadataFetch = demo || bridge ? undefined : createNodeFetch(origin, cookie, 'metadata');
+
+  const discoverFn = async (options: ResourceSyncOptions): Promise<ResourceDiscoveryResult> => {
+    if (demo) return createDemoResourceDiscovery(Date.now(), origin);
+    if (!bridge) return discoverCourseResources(platform, { ...options, cookie, fetchImpl: metadataFetch });
+    const result = await bridge.listCourses(origin, options.signal);
+    if (result.origin !== origin || detectPlatform(result.origin)?.origin !== origin) {
+      throw new BridgeOperationError('invalid-response');
+    }
+    const courses = result.courses.map(({ id, name, classroomId, teacher, term }) => ({
+      id, name, classroomId, teacher, term, sourceOrigin: origin, sourcePlatform,
+    }));
+    return {
+      origin, sourcePlatform, source: 'live', syncedAt: new Date().toISOString(), courses,
+      materials: [], assignments: [], exams: [], announcements: [], diagnostics: [], failedCourses: 0,
+    };
+  };
+
   const resource = createResourceService({
-    origin, sourcePlatform, loadIndex, saveIndex,
-    discoverFn: async options => demo
-      ? createDemoResourceDiscovery(Date.now(), origin)
-      : discoverCourseResources(platform, { ...options, cookie, fetchImpl: metadataFetch }),
+    origin, sourcePlatform, loadIndex, saveIndex, discoverFn,
   });
   const download = createDownloadService({
     origin, imageConverter: convertSlideImage,
-    fetchImpl: demo ? async () => new Response(null, { status: 404 }) : createNodeFetch(origin, cookie, 'download'),
+    fetchImpl: demo || bridge
+      ? async () => new Response(null, { status: demo ? 404 : 501 })
+      : createNodeFetch(origin, cookie, 'download'),
     demoByteResolver: demo ? createDemoFileBytes : undefined,
   });
   return { origin, sourcePlatform, resource, download, loadIndex, saveIndex };

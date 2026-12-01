@@ -2,6 +2,8 @@ import { createRoot } from 'react-dom/client';
 import { detectPlatform } from '../core';
 import { ContentApp } from '../ui/components/ContentApp';
 
+import { startBridgeTabClient } from './bridgeTab';
+
 const MOUNT_ID = 'yuketang-ddl-helper-extension-root';
 
 function mount() {
@@ -12,6 +14,7 @@ function mount() {
   container.id = MOUNT_ID;
   document.documentElement.appendChild(container);
 
+  startBridgeTabClient();
   createRoot(container).render(<ContentApp useShadowDom />);
 }
 

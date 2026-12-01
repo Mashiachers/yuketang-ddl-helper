@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   compareByDeadline,
   copyTextToClipboard,
@@ -11,7 +11,7 @@ import {
   getStatsSummary,
   getUrgencyLevel,
 } from '../core';
-import type { HomeworkItem, LocalOverrides, SyncResult, UserSettings } from '../types';
+import type { ExtensionBridgeStatus, ExtensionMessage, ExtensionResponse, HomeworkItem, LocalOverrides, SyncResult, UserSettings } from '../types';
 import { CalendarIcon, CheckIcon, DownloadIcon, ExternalLinkIcon, SparklesIcon } from '../ui/components/Icons';
 
 const KNOWN_ORIGINS = [
@@ -19,6 +19,125 @@ const KNOWN_ORIGINS = [
   { label: '长江雨课堂', url: 'https://changjiang.yuketang.cn/v2/web/index' },
   { label: '荷塘雨课堂', url: 'https://pro.yuketang.cn/v2/web/index' },
 ];
+
+type BridgePopupMessage = Extract<ExtensionMessage, { type: 'BRIDGE_GET_STATUS' | 'BRIDGE_PAIR' | 'BRIDGE_DISCONNECT' }>;
+
+function BridgePanel() {
+  const [bridge, setBridge] = useState<ExtensionBridgeStatus>();
+  const [pairingCode, setPairingCode] = useState('');
+  const [rePairing, setRePairing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const inFlight = useRef<{ quiet: boolean } | undefined>(undefined);
+
+  const send = useCallback(async (message: BridgePopupMessage, quiet = false) => {
+    if (inFlight.current && (quiet || !inFlight.current.quiet)) return;
+    const request = { quiet };
+    inFlight.current = request;
+    if (!quiet) {
+      setBusy(true);
+      setError(undefined);
+    }
+    try {
+      const response: ExtensionResponse | undefined = await chrome.runtime.sendMessage(message);
+      if (inFlight.current !== request) return;
+      if (response?.bridge) setBridge(response.bridge);
+      if (!response?.ok || !response.bridge) {
+        if (!quiet) setError(response?.ok === false && response.bridge && message.type === 'BRIDGE_PAIR'
+          ? '配对码格式无效，请检查后重试'
+          : '无法读取或更新桥接状态，请重试');
+        return;
+      }
+      if (message.type !== 'BRIDGE_GET_STATUS') {
+        setRePairing(false);
+        setPairingCode('');
+      }
+    } catch {
+      if (inFlight.current === request && !quiet) setError('无法读取或更新桥接状态，请重试');
+    } finally {
+      if (inFlight.current === request) {
+        inFlight.current = undefined;
+        if (!quiet) setBusy(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void send({ type: 'BRIDGE_GET_STATUS' });
+  }, [send]);
+
+  const authFailed = bridge?.lastError === 'bridge-auth-failed';
+  const waiting = Boolean(bridge?.enabled && !bridge.connected && !authFailed);
+
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setInterval(() => void send({ type: 'BRIDGE_GET_STATUS' }, true), 2000);
+    return () => window.clearInterval(timer);
+  }, [send, waiting]);
+
+  const showForm = bridge && (!bridge.paired || rePairing);
+  const statusText = bridge?.connected ? '已连接本机 MCP' : waiting ? '等待本机 MCP' : '未连接';
+  const badgeStyle = bridge?.connected ? 'connected' : waiting ? 'waiting' : '';
+
+  return (
+    <section className="popup-bridge" aria-labelledby="popup-bridge-title">
+      <div className="popup-bridge-row">
+        <h2 id="popup-bridge-title">本机 AI 桥接（免 Cookie）</h2>
+        <button type="button" className="popup-bridge-link" onClick={() => void send({ type: 'BRIDGE_GET_STATUS' })} disabled={busy}>
+          刷新状态
+        </button>
+      </div>
+      {bridge && (
+        <div className="popup-bridge-status" aria-live="polite">
+          <div className="popup-bridge-row">
+            <span className={'popup-bridge-badge ' + badgeStyle}>{statusText}</span>
+            {bridge.paired && <span className="tabular">端口 {bridge.port}</span>}
+          </div>
+          {bridge.activeTabs > 0 && <div>已检测 {bridge.activeTabs} 个雨课堂页面</div>}
+          {(bridge.activeTabs === 0 || bridge.lastError === 'yuketang-tab-not-open') && (
+            <div>请保持至少一个已登录的雨课堂网页打开</div>
+          )}
+          {authFailed && <div className="popup-bridge-error">配对码失效或已重置，请重新配对</div>}
+        </div>
+      )}
+      {error && <div className="popup-bridge-error" role="alert">{error}</div>}
+      {showForm && (
+        <form className="popup-bridge-form" onSubmit={event => {
+          event.preventDefault();
+          void send({ type: 'BRIDGE_PAIR', pairingCode });
+        }}>
+          <input
+            type="password"
+            aria-label="配对码"
+            placeholder="ykt1:..."
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={150}
+            value={pairingCode}
+            disabled={busy}
+            onChange={event => setPairingCode(event.target.value)}
+          />
+          <button type="submit" className="popup-btn primary" disabled={busy || !pairingCode.trim()}>
+            连接本机 AI
+          </button>
+        </form>
+      )}
+      {bridge?.paired && bridge.enabled && (
+        <div className="popup-bridge-actions">
+          <button type="button" className="popup-bridge-link" disabled={busy} aria-expanded={rePairing} onClick={() => {
+            setRePairing(!rePairing);
+            setPairingCode('');
+          }}>
+            {rePairing ? '取消重新配对' : '重新配对'}
+          </button>
+          <button type="button" className="popup-bridge-link" disabled={busy} onClick={() => void send({ type: 'BRIDGE_DISCONNECT' })}>
+            断开连接
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function PopupApp() {
   const [result, setResult] = useState<SyncResult | null>(null);
@@ -220,6 +339,8 @@ export function PopupApp() {
           <SparklesIcon size={14} /> 复制给 AI
         </button>
       </div>
+
+      {globalThis.chrome?.runtime?.id && <BridgePanel />}
 
       <div className="popup-links">
         {KNOWN_ORIGINS.map(site => (

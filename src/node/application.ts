@@ -12,6 +12,7 @@ class ApplicationError extends Error {}
 const errorCodes = new Set([
   'unauthorized', 'not-found', 'http-error', 'network-error', 'invalid-response',
   'cors-blocked', 'timeout', 'cancelled', 'size-limit-exceeded', 'unsupported-format',
+  'bridge-offline', 'bridge-auth-failed', 'bridge-timeout', 'bridge-unsupported-action', 'yuketang-tab-not-open',
 ]);
 
 function resourceError(code: string) {
@@ -20,6 +21,8 @@ function resourceError(code: string) {
 
 export function formatPublicError(error: unknown): string {
   if (error instanceof ApplicationError) return error.message;
+  if (typeof error === 'object' && error !== null && 'code' in error &&
+      typeof error.code === 'string' && errorCodes.has(error.code)) return error.code;
   if (error instanceof Error) {
     if (error.name === 'AbortError') return 'cancelled';
     const discovery = /^Resource discovery failed: ([a-z-]+)$/.exec(error.message);
@@ -101,10 +104,17 @@ async function removeOutput({ path, runDir }: { path: string; runDir: string }) 
   await rmdir(runDir).catch(() => {});
 }
 
-type ApplicationOptions = Parameters<typeof createNodeServices>[0] & { outputDir: string };
+type ServiceOptions = Parameters<typeof createNodeServices>[0];
+type ApplicationOptions = Omit<ServiceOptions, 'bridge'> & {
+  bridge?: ServiceOptions['bridge'] | boolean;
+  outputDir: string;
+};
 
 export function createApplication(options: ApplicationOptions) {
-  const { origin, sourcePlatform, resource, download, loadIndex, saveIndex } = createNodeServices(options);
+  // The CLI passes the environment configuration directly. MCP resolves the flag to a running bridge.
+  if (options.bridge === true && !options.demo) throw resourceError('bridge-offline');
+  const bridge = typeof options.bridge === 'object' ? options.bridge : undefined;
+  const { origin, sourcePlatform, resource, download, loadIndex, saveIndex } = createNodeServices({ ...options, bridge });
   const outputDir = resolve(options.outputDir);
   let queue = Promise.resolve();
 

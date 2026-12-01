@@ -1,6 +1,17 @@
 import type { ExtensionMessage, ExtensionResponse } from '../types';
 import { detectPlatform } from '../core/platform/detector';
 
+import { BRIDGE_TAB_PORT_NAME } from '../types/bridge';
+import { createBackgroundBridge, parsePairingCode } from './bridgeClient';
+
+const bridge = createBackgroundBridge();
+void bridge.ensureConnected();
+
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== BRIDGE_TAB_PORT_NAME || port.sender?.id !== chrome.runtime.id || !detectPlatform(port.sender.url ?? '')) return;
+  bridge.registerTabPort(port);
+});
+
 const LATEST_KEY = 'ykt-ddl:latest-summary';
 
 async function handle(message: ExtensionMessage, sender: chrome.runtime.MessageSender): Promise<ExtensionResponse> {
@@ -28,6 +39,15 @@ async function handle(message: ExtensionMessage, sender: chrome.runtime.MessageS
       await chrome.tabs.create({ url: message.url });
       return { ok: true };
     }
+    case 'BRIDGE_GET_STATUS':
+      return { ok: true, bridge: await bridge.getStatus() };
+    case 'BRIDGE_PAIR':
+      if (!parsePairingCode(message.pairingCode)) {
+        return { ok: false, error: '配对码格式无效，请检查后重试', bridge: await bridge.getStatus() };
+      }
+      return { ok: true, bridge: await bridge.pair(message.pairingCode) };
+    case 'BRIDGE_DISCONNECT':
+      return { ok: true, bridge: await bridge.disconnect() };
     default:
       return { ok: false, error: '未知消息类型' };
   }
