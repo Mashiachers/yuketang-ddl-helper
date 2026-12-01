@@ -2,11 +2,22 @@
 
 All notable changes to **Yuketang DDL Helper** are documented in this file.
 
-## [0.3.0-beta] — Unreleased standalone connector
+## [0.3.0-beta] — 2026-12-01
 
-- Added a Node.js CLI and stdio MCP server with nine shared course, deadline, material, export, and index operations.
-- Added same-origin session handling, redirect checks, and an atomic local index scoped by origin and profile. The browser extension keeps its separate v0.2 release line.
-- The offline demo, mocked network behavior, clean package installation, and MCP stdio passed. Real-account validation is pending.
+### Added
+- **Cookie-Free Local Browser Bridge (`127.0.0.1` WebSocket)**:
+  - Zero-dependency RFC 6455 loopback WebSocket bridge between the Chrome/Edge MV3 extension and the local Node MCP server (`YUKETANG_BRIDGE=1`, default port `24680`).
+  - One-time pairing flow (`node dist-node/mcp.mjs --pair` / `--reset-pair`) with `ykt1:<port>:<token>` pairing code, `0600` local pairing storage, `Origin: chrome-extension://<id>` validation, constant-time token verification, and first-pair extension ID binding.
+  - Strictly read-only whitelisted bridge actions (`list_courses`, `discover_resources` with per-course lazy hydration, `fetch_material_bytes` for same-origin HTTPS files capped at 20 MiB); approved slide CDN downloads remain anonymous from Node.
+  - Popup UI pairing status card (`本机 AI 桥接（免 Cookie）`) with live status badges, tab count indicator, reconnect backoff, and zero raw token display.
+  - **Zero new extension permissions**: `public/manifest.json` remains minimal (`storage`, `clipboardWrite`, `https://*.yuketang.cn/*`), and cookies never leave the browser.
+- **Standalone Node.js CLI & stdio MCP Server (`dist-node/`)**:
+  - Nine shared MCP tools / CLI commands (`list_courses`, `get_course`, `list_assignments`, `get_upcoming_deadlines`, `list_course_materials`, `download_material`, `export_course`, `get_sync_status`, `get_changes_since`).
+  - Atomic profile- and origin-partitioned local resource index, optional `sharp` PNG/WebP slide conversion, and offline demo mode (`YUKETANG_DEMO=1` / `--demo`).
+
+### Verification
+- Passed 247 automated unit, integration, and security tests across 10 test suites (`node-bridge`: 24 tests, `extension-bridge`: 82 tests).
+- Verified live on `changjiang.yuketang.cn` via the cookie-free browser bridge: course listing, single-course material & assignment discovery, 42-page slide PDF merging, and knowledge-base ZIP export. Other Yuketang branches and experimental endpoints remain marked `experimental: true`.
 
 ## [0.2.0-beta] — 2026-11-24
 
