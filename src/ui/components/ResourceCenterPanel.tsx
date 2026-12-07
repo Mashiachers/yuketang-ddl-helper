@@ -113,9 +113,8 @@ export function ResourceCenterPanel({ app, rc }: ResourceCenterPanelProps) {
   }, [rc.materials, rc.selectedCourseId]);
 
   const visibleTypePills = useMemo(() => {
-    const coreDefaults: MaterialType[] = ['image_slides', 'pdf', 'ppt', 'document', 'attachment'];
-    return ORDERED_TYPE_PILLS.filter(t => (typeCounts.get(t) ?? 0) > 0 || coreDefaults.includes(t));
-  }, [typeCounts]);
+    return ORDERED_TYPE_PILLS.filter(t => (typeCounts.get(t) ?? 0) > 0 || rc.typeFilter === t);
+  }, [typeCounts, rc.typeFilter]);
 
   const downloadableVisibleCount = useMemo(
     () => rc.filteredMaterials.filter(isMaterialDownloadable).length,
@@ -270,47 +269,38 @@ export function ResourceCenterPanel({ app, rc }: ResourceCenterPanelProps) {
 
   return (
     <>
-      {/* 4-column Resource Stats Strip */}
-      <div className="ykt-stats" role="group" aria-label="课程资源统计概览">
-        <button
-          type="button"
-          className={`ykt-stat-card${!rc.onlyNewOrUndownloaded && rc.typeFilter === 'all' ? ' active' : ''}`}
-          onClick={() => {
-            rc.setOnlyNewOrUndownloaded(false);
-            rc.setTypeFilter('all');
-          }}
-        >
-          <span className="ykt-stat-dot" style={{ background: 'var(--accent)' }} aria-hidden="true" />
-          <div className="ykt-stat-num accent tabular">{rc.stats.totalCount}</div>
-          <div className="ykt-stat-label">全部资源</div>
-        </button>
-
-        <button
-          type="button"
-          aria-pressed={rc.onlyNewOrUndownloaded}
-          className={`ykt-stat-card${rc.onlyNewOrUndownloaded ? ' active' : ''}`}
-          title="点击筛选新增、有更新或尚未下载的资源"
-          onClick={() => rc.setOnlyNewOrUndownloaded(!rc.onlyNewOrUndownloaded)}
-        >
-          <span className="ykt-stat-dot" style={{ background: 'var(--warning-bar)' }} aria-hidden="true" />
-          <div className="ykt-stat-num tabular" style={{ color: 'var(--warning)' }}>
-            {newOrUpdatedCount}
-          </div>
-          <div className="ykt-stat-label">新增/更新</div>
-        </button>
-
-        <div className="ykt-stat-card ykt-stat-static">
-          <span className="ykt-stat-dot" style={{ background: 'var(--success-bar)' }} aria-hidden="true" />
-          <div className="ykt-stat-num success tabular">{rc.stats.downloadedCount}</div>
-          <div className="ykt-stat-label">已下载</div>
+      {/* Editorial Resource Header & Compact Summary Strip */}
+      <div className="ykt-res-header">
+        <div className="ykt-agenda-heading">
+          <h2>课程资料</h2>
+          <span className="tabular">
+            {rc.stats.knownTotalBytes > 0
+              ? `共 ${rc.stats.totalCount} 份 · ${formatFileSize(rc.stats.knownTotalBytes)}`
+              : `共 ${rc.stats.totalCount} 份资料`}
+          </span>
         </div>
-
-        <div className="ykt-stat-card ykt-stat-static" title="仅汇总接口返回了明确体积的资源">
-          <span className="ykt-stat-dot" style={{ background: 'var(--tbd-bar)' }} aria-hidden="true" />
-          <div className="ykt-stat-num ykt-stat-num-sm tabular" style={{ color: 'var(--tbd)' }}>
-            {rc.stats.knownTotalBytes > 0 ? formatFileSize(rc.stats.knownTotalBytes) : '—'}
-          </div>
-          <div className="ykt-stat-label">已知大小</div>
+        <div className="ykt-agenda-filters" role="group" aria-label="课程资源状态筛选">
+          <button
+            type="button"
+            aria-pressed={!rc.onlyNewOrUndownloaded && rc.typeFilter === 'all'}
+            onClick={() => {
+              rc.setOnlyNewOrUndownloaded(false);
+              rc.setTypeFilter('all');
+            }}
+          >
+            全部 <span className="tabular">{rc.stats.totalCount}</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={rc.onlyNewOrUndownloaded}
+            title="点击筛选新增、有更新或尚未下载的资源"
+            onClick={() => rc.setOnlyNewOrUndownloaded(!rc.onlyNewOrUndownloaded)}
+          >
+            新增/更新 <span className="tabular">{newOrUpdatedCount}</span>
+          </button>
+          <span className="ykt-res-summary-stat tabular">
+            已下载 {rc.stats.downloadedCount}
+          </span>
         </div>
       </div>
 

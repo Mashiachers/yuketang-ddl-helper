@@ -97,7 +97,7 @@ export function FloatingDock({
         {badgeCount > 0 && (
           <span
             className={`ykt-dock-badge tabular${stats.urgent > 0 ? ' pulse' : ''}`}
-            style={stats.urgent === 0 ? { background: '#2563eb' } : undefined}
+            style={stats.urgent === 0 ? { background: 'var(--accent)' } : undefined}
           >
             {badgeCount > 99 ? '99+' : badgeCount}
           </span>

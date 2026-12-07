@@ -1,41 +1,47 @@
 :root {
   color-scheme: light dark;
-  --bg: #f5f6f9;
+  --font-serif: "Georgia", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STZhongsong", serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+
+  /* Claude Warm Parchment & Terracotta Palette */
+  --bg: #f5f4ed;
   --bg-card: #ffffff;
-  --bg-subtle: #f1f3f8;
-  --border: rgba(15, 23, 42, 0.09);
-  --border-strong: rgba(15, 23, 42, 0.16);
-  --text: #111827;
-  --text-muted: #64748b;
-  --accent: #3b5bdb;
-  --accent-grad: linear-gradient(135deg, #4263eb 0%, #3b5bdb 55%, #4c46d6 100%);
-  --accent-soft: rgba(59, 91, 219, 0.1);
-  --critical: #d92d20;
-  --critical-soft: rgba(217, 45, 32, 0.1);
-  --warning: #b54708;
-  --warning-soft: rgba(247, 144, 9, 0.12);
-  --success: #067647;
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 3px 10px -4px rgba(15, 23, 42, 0.06);
+  --bg-subtle: #efede5;
+  --border: rgba(31, 30, 29, 0.1);
+  --border-strong: rgba(31, 30, 29, 0.2);
+  --text: #141413;
+  --text-muted: #5e5d59;
+  --accent: #c96442;
+  --accent-hover: #b55535;
+  --accent-grad: #c96442;
+  --accent-soft: rgba(201, 100, 66, 0.11);
+  --critical: #b42318;
+  --critical-soft: rgba(180, 35, 24, 0.09);
+  --warning: #9a5210;
+  --warning-soft: rgba(201, 122, 43, 0.12);
+  --success: #2b6a47;
+  --shadow-card: 0 1px 2px rgba(20, 20, 19, 0.04);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0d1117;
-    --bg-card: #161c26;
-    --bg-subtle: #1d2533;
-    --border: rgba(255, 255, 255, 0.09);
-    --border-strong: rgba(255, 255, 255, 0.2);
-    --text: #f1f5f9;
-    --text-muted: #94a3b8;
-    --accent: #5c7cfa;
-    --accent-grad: linear-gradient(135deg, #5c7cfa 0%, #4c6ef5 60%, #5f3dc4 100%);
-    --accent-soft: rgba(92, 124, 250, 0.18);
-    --critical: #ff6b6b;
-    --critical-soft: rgba(255, 107, 107, 0.15);
-    --warning: #fcc419;
-    --warning-soft: rgba(250, 176, 5, 0.16);
-    --success: #38d9a9;
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --bg: #1f1e1d;
+    --bg-card: #262624;
+    --bg-subtle: #2e2d2a;
+    --border: rgba(245, 244, 237, 0.1);
+    --border-strong: rgba(245, 244, 237, 0.2);
+    --text: #eceae3;
+    --text-muted: #a6a399;
+    --accent: #d97757;
+    --accent-hover: #e1886a;
+    --accent-grad: #d97757;
+    --accent-soft: rgba(217, 119, 87, 0.16);
+    --critical: #f07b6e;
+    --critical-soft: rgba(240, 123, 110, 0.15);
+    --warning: #e5b567;
+    --warning-soft: rgba(229, 181, 103, 0.16);
+    --success: #70bd8d;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
   }
 }
 
@@ -48,9 +54,9 @@ body {
   width: 376px;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: var(--font-sans);
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -61,7 +67,7 @@ body {
 .popup-shell {
   display: flex;
   flex-direction: column;
-  padding: 15px;
+  padding: 16px;
   gap: 12px;
 }
 
@@ -81,19 +87,20 @@ body {
 .popup-logo {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
-  background: var(--accent-grad);
-  box-shadow: 0 2px 6px rgba(59, 91, 219, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  border-radius: 9px;
+  background: var(--accent);
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .popup-title {
-  font-size: 14.5px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-family: var(--font-serif);
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .popup-sub {
@@ -109,15 +116,16 @@ body {
 
 .popup-stat {
   padding: 9px 11px;
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--bg-card);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-card);
 }
 
 .popup-stat-num {
+  font-family: var(--font-serif);
   font-size: 20px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.02em;
 }
@@ -135,7 +143,7 @@ body {
 .popup-list {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
 .popup-item {
@@ -144,18 +152,18 @@ body {
   justify-content: space-between;
   gap: 9px;
   padding: 9px 11px;
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--bg-card);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-card);
   text-decoration: none;
   color: inherit;
-  transition: border-color 0.15s, transform 0.15s;
+  transition: border-color 0.15s, background 0.15s;
 }
 
 .popup-item:hover {
-  border-color: var(--accent);
-  transform: translateY(-1px);
+  border-color: var(--border-strong);
+  background: var(--bg-subtle);
 }
 
 .popup-item-main {
@@ -171,7 +179,7 @@ body {
 
 .popup-item-title {
   font-size: 12.5px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -185,7 +193,7 @@ body {
 .popup-pill {
   font-size: 11px;
   font-weight: 600;
-  padding: 3px 8px;
+  padding: 2.5px 8px;
   border-radius: 999px;
   white-space: nowrap;
   background: var(--accent-soft);
@@ -213,49 +221,53 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 9px 11px;
-  border-radius: 10px;
+  padding: 8.5px 11px;
+  border-radius: 9px;
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   border: 1px solid var(--border-strong);
   background: var(--bg-card);
   color: var(--text);
-  transition: all 0.15s;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
 .popup-btn:hover:not(:disabled) {
-  border-color: var(--accent);
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
 }
 
 .popup-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 .popup-btn.primary {
-  background: var(--accent-grad);
+  background: var(--accent);
   color: #fff;
   border-color: transparent;
-  box-shadow: 0 1px 3px rgba(59, 91, 219, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.popup-btn.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
 }
 
 .popup-links {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding-top: 9px;
+  padding-top: 10px;
   border-top: 1px solid var(--border);
 }
 
 .popup-link-chip {
   font-size: 11px;
   font-weight: 500;
-  padding: 4.5px 9px;
+  padding: 4px 9px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--bg-card);
-  color: var(--text);
+  color: var(--text-muted);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -280,9 +292,9 @@ body {
 }
 
 .popup-empty {
-  padding: 20px 14px;
+  padding: 18px 14px;
   text-align: center;
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--bg-card);
   border: 1px dashed var(--border-strong);
   color: var(--text-muted);
@@ -295,18 +307,20 @@ body {
 
 .popup-bridge {
   display: grid;
-  gap: 7px;
-  padding: 10px 11px;
+  gap: 8px;
+  padding: 11px 12px;
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--bg-card);
   box-shadow: var(--shadow-card);
 }
 
 .popup-bridge h2 {
   margin: 0;
-  font-size: 12.5px;
-  font-weight: 650;
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .popup-bridge-row,
@@ -329,7 +343,7 @@ body {
 }
 
 .popup-bridge-badge {
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--bg-subtle);
   color: var(--text-muted);
@@ -349,10 +363,10 @@ body {
 .popup-bridge-form input {
   min-width: 0;
   flex: 1;
-  padding: 6px 8px;
+  padding: 6.5px 9px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  background: var(--bg-subtle);
+  background: var(--bg);
   color: var(--text);
   font: inherit;
 }
@@ -363,7 +377,7 @@ body {
 }
 
 .popup-bridge-form .popup-btn {
-  padding: 6px 8px;
+  padding: 6.5px 10px;
   white-space: nowrap;
 }
 
@@ -387,7 +401,7 @@ body {
 }
 
 .popup-bridge-link:disabled {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
