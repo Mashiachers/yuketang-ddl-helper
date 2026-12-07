@@ -2152,3 +2152,72 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* A compact agenda for the board view; resource and settings panels use their own layout. */
+.ykt-agenda {
+  background: var(--bg-surface);
+  padding: 18px 20px;
+}
+.ykt-agenda-heading, .ykt-agenda-line, .ykt-agenda-detail {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ykt-agenda-heading h2 {
+  margin: 0;
+  font: 650 23px/1.35 "Songti SC", "SimSun", serif;
+  color: var(--text-primary);
+}
+.ykt-agenda-heading > span, .ykt-agenda-meta { font-size: 12px; color: var(--text-secondary); }
+.ykt-agenda-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.ykt-agenda-filters button {
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  padding: 5px 7px;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.ykt-agenda-filters button[aria-pressed=true] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 650;
+}
+.ykt-agenda-filters button:hover { background: var(--bg-hover); }
+.ykt-agenda .ykt-group { gap: 0; }
+.ykt-agenda .ykt-group-header {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.ykt-agenda .ykt-group-header > :last-child { font-size: 11px; font-weight: 400; }
+.ykt-agenda-entry {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px 0 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.ykt-agenda-entry:last-child { border-bottom: 0; }
+.ykt-agenda-title { color: var(--text-primary); font-size: 15px; font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; }
+.ykt-agenda-title a { color: inherit; text-decoration: none; }
+.ykt-agenda-title a:hover, .ykt-agenda-title a:focus-visible { color: var(--accent-text); text-decoration: underline; }
+.ykt-agenda-time { flex: 0 0 auto; color: var(--text-secondary); font-size: 12px; }
+.ykt-agenda-time.urgency-critical, .ykt-agenda-time.urgency-overdue { color: var(--critical); }
+.ykt-agenda-meta { display: flex; gap: 3px 8px; flex-wrap: wrap; align-items: baseline; }
+.ykt-agenda-detail { align-items: center; }
+.ykt-agenda-entry .ykt-card-main { gap: 3px; flex: 1; min-width: 0; }
+.ykt-agenda-entry .ykt-card-summary { color: var(--text-muted); margin: 0; }
+@media (max-width: 400px) {
+  .ykt-agenda { padding: 14px 12px; }
+  .ykt-agenda-line { flex-wrap: wrap; gap: 2px 8px; }
+}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDateTime, getItemKey, getUrgencyLevel } from '../../core';
-import type { HomeworkItem, UrgencyLevel } from '../../types';
+import type { HomeworkItem } from '../../types';
 import type { DdlAppController } from '../hooks/useDdlApp';
 import { EXPORT_MODE_OPTIONS, useResourceCenter } from '../hooks/useResourceCenter';
 import { estimateTokens, formatRelativeTime } from '../utils/format';
@@ -27,18 +27,28 @@ import { ResourceCenterPanel } from './ResourceCenterPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { TaskCard } from './TaskCard';
 
-const URGENCY_GROUP_META: Record<UrgencyLevel, { title: string; color: string; order: number }> = {
-  critical: { title: '24 小时内高危预警', color: 'var(--critical)', order: 0 },
-  warning: { title: '3 天内即将截止', color: 'var(--warning-bar)', order: 1 },
-  normal: { title: '近期计划任务', color: 'var(--normal-bar)', order: 2 },
-  tbd: { title: '暂未设截止时间（老师后续可能补设）', color: 'var(--tbd-bar)', order: 3 },
-  overdue: { title: '已逾期（请确认是否可补交）', color: 'var(--overdue)', order: 4 },
-  submitted: { title: '已提交 / 本地已划掉', color: 'var(--success-bar)', order: 5 },
-};
+const agendaGroups = ['今天', '明天', '本周', '稍后', '截止待定', '已逾期', '已完成'] as const;
+
+function agendaGroup(item: HomeworkItem, now: number): number {
+  const urgency = getUrgencyLevel(item, now);
+  if (urgency === 'submitted') return 6;
+  if (urgency === 'overdue') return 5;
+  if (item.deadline === null) return 4;
+  const boundary = new Date(now);
+  boundary.setHours(24, 0, 0, 0);
+  if (item.deadline < boundary.getTime()) return 0;
+  boundary.setDate(boundary.getDate() + 1);
+  if (item.deadline < boundary.getTime()) return 1;
+  const nextMonday = new Date(now);
+  nextMonday.setHours(0, 0, 0, 0);
+  nextMonday.setDate(nextMonday.getDate() + 7 - (nextMonday.getDay() + 6) % 7);
+  return item.deadline < nextMonday.getTime() ? 2 : 3;
+}
 
 const PAGE_SIZE = 40;
 
 export function DdlDrawer({ app }: { app: DdlAppController }) {
+  const [batchMode, setBatchMode] = useState(false);
   const rc = useResourceCenter(app);
   const [aiSubTab, setAiSubTab] = useState<AiWorkflowSubTab>('export');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
@@ -80,19 +90,19 @@ export function DdlDrawer({ app }: { app: DdlAppController }) {
   }, [hasMore, totalFiltered]);
 
   const grouped = useMemo(() => {
-    const map = new Map<string, { key: string; title: string; color: string; order: number; items: HomeworkItem[] }>();
+    const map = new Map<string, { key: string; title: string; order: number; items: HomeworkItem[] }>();
     for (const item of visibleItems) {
       if (app.groupBy === 'course') {
         const key = item.courseId;
         const existing = map.get(key);
         if (existing) existing.items.push(item);
-        else map.set(key, { key, title: item.courseName, color: 'var(--accent)', order: 0, items: [item] });
+        else map.set(key, { key, title: item.courseName, order: 0, items: [item] });
       } else {
-        const u = getUrgencyLevel(item, app.now);
-        const meta = URGENCY_GROUP_META[u];
-        const existing = map.get(u);
+        const order = agendaGroup(item, app.now);
+        const title = agendaGroups[order];
+        const existing = map.get(title);
         if (existing) existing.items.push(item);
-        else map.set(u, { key: u, title: meta.title, color: meta.color, order: meta.order, items: [item] });
+        else map.set(title, { key: title, title, order, items: [item] });
       }
     }
     return [...map.values()].sort((a, b) => a.order - b.order);
@@ -260,50 +270,25 @@ export function DdlDrawer({ app }: { app: DdlAppController }) {
           </button>
         </nav>
 
-        <div className="ykt-body">
+        <div className={app.view === 'board' ? 'ykt-body ykt-agenda' : 'ykt-body'}>
           {app.view === 'board' && (
             <>
-              <div className="ykt-stats" role="group" aria-label="按任务状态筛选">
-                <button
-                  type="button"
-                  aria-pressed={app.filterTab === 'urgent'}
-                  className={`ykt-stat-card critical${app.filterTab === 'urgent' ? ' active' : ''}`}
-                  onClick={() => app.setFilterTab(app.filterTab === 'urgent' ? 'pending' : 'urgent')}
-                >
-                  <span className="ykt-stat-dot" style={{ background: 'var(--critical)' }} aria-hidden="true" />
-                  <div className="ykt-stat-num critical tabular">{app.stats.urgent}</div>
-                  <div className="ykt-stat-label">24h 紧急</div>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={app.filterTab === 'pending'}
-                  className={`ykt-stat-card${app.filterTab === 'pending' ? ' active' : ''}`}
-                  onClick={() => app.setFilterTab('pending')}
-                >
-                  <span className="ykt-stat-dot" style={{ background: 'var(--accent)' }} aria-hidden="true" />
-                  <div className="ykt-stat-num accent tabular">{app.stats.pending}</div>
-                  <div className="ykt-stat-label">全部未交</div>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={app.filterTab === 'overdue'}
-                  className={`ykt-stat-card overdue${app.filterTab === 'overdue' ? ' active' : ''}`}
-                  onClick={() => app.setFilterTab(app.filterTab === 'overdue' ? 'pending' : 'overdue')}
-                >
-                  <span className="ykt-stat-dot" style={{ background: 'var(--overdue)' }} aria-hidden="true" />
-                  <div className="ykt-stat-num overdue tabular">{app.stats.expired}</div>
-                  <div className="ykt-stat-label">已逾期</div>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={app.filterTab === 'submitted'}
-                  className={`ykt-stat-card submitted${app.filterTab === 'submitted' ? ' active' : ''}`}
-                  onClick={() => app.setFilterTab(app.filterTab === 'submitted' ? 'pending' : 'submitted')}
-                >
-                  <span className="ykt-stat-dot" style={{ background: 'var(--success-bar)' }} aria-hidden="true" />
-                  <div className="ykt-stat-num success tabular">{app.stats.submitted}</div>
-                  <div className="ykt-stat-label">已完成</div>
-                </button>
+              <div className="ykt-agenda-heading">
+                <h2>待办清单</h2>
+                <span>{new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }).format(app.now)}</span>
+              </div>
+              <div className="ykt-agenda-filters" role="group" aria-label="按任务状态筛选">
+                {([
+                  ['pending', '待交', app.stats.pending],
+                  ['urgent', '24h 内', app.stats.urgent],
+                  ['overdue', '逾期', app.stats.expired],
+                  ['submitted', '完成', app.stats.submitted],
+                  ['all', '全部', app.effectiveItems.length],
+                ] as const).map(([key, label, count]) => (
+                  <button type="button" key={key} aria-pressed={app.filterTab === key} onClick={() => app.setFilterTab(key)}>
+                    {label} <span className="tabular">{count}</span>
+                  </button>
+                ))}
               </div>
 
               {app.loading && app.progress && (
@@ -408,23 +393,19 @@ export function DdlDrawer({ app }: { app: DdlAppController }) {
                 </div>
 
                 <div className="ykt-toolbar-row">
-                  <button
-                    type="button"
-                    className={`ykt-pill-btn tabular${app.filterTab === 'all' ? ' active' : ''}`}
-                    aria-pressed={app.filterTab === 'all'}
-                    onClick={() => app.setFilterTab(app.filterTab === 'all' ? 'pending' : 'all')}
-                  >
-                    显示全部 ({app.effectiveItems.length})
+                  <button type="button" className="ykt-link-btn" aria-pressed={batchMode}
+                    onClick={() => setBatchMode(value => !value)}>
+                    {batchMode ? '退出批量操作' : '批量操作'}
                   </button>
 
                   <button
                     type="button"
                     className="ykt-link-btn"
-                    title="切换按紧急度或按课程分组"
+                    title="切换按日期或按课程分组"
                     onClick={() => app.setGroupBy(app.groupBy === 'urgency' ? 'course' : 'urgency')}
                   >
                     <LayersIcon size={12} />
-                    {app.groupBy === 'urgency' ? '按课程分组' : '按紧急度分组'}
+                    {app.groupBy === 'urgency' ? '按课程分组' : '按日期分组'}
                   </button>
                 </div>
               </div>
@@ -446,7 +427,7 @@ export function DdlDrawer({ app }: { app: DdlAppController }) {
                   <div style={{ fontSize: 12 }}>
                     {app.effectiveItems.length === 0
                       ? '可点击右上角刷新，或在设置中开启演示模式预览。'
-                      : '尝试点击上方统计卡片，或切换「显示全部」查看更多任务。'}
+                      : '尝试点击上方筛选，或切换「全部」查看更多任务。'}
                   </div>
                   {app.effectiveItems.length > 0 && app.filterTab !== 'all' && (
                     <button
@@ -468,7 +449,7 @@ export function DdlDrawer({ app }: { app: DdlAppController }) {
                     <section key={group.key} className="ykt-group">
                       <div className="ykt-group-header">
                         <span>
-                          <span className="ykt-group-dot" style={{ background: group.color }} />
+
                           {group.title}
                         </span>
                         <span className="tabular">{group.items.length} 项</span>
@@ -480,6 +461,7 @@ export function DdlDrawer({ app }: { app: DdlAppController }) {
                             key={key}
                             item={item}
                             now={app.now}
+                            batchMode={batchMode}
                             selected={app.selectedKeys.has(key)}
                             isLocallyCompleted={app.overrides.completedIds.includes(key)}
                             deadlineChange={deadlineChangeMap.get(key)}
@@ -534,7 +516,7 @@ export function DdlDrawer({ app }: { app: DdlAppController }) {
           {app.view === 'settings' && <SettingsPanel app={app} rc={rc} />}
         </div>
 
-        {app.view === 'board' && (
+        {app.view === 'board' && batchMode && (
           <footer className="ykt-footer">
             <div className="ykt-footer-meta">
               <span className="tabular">

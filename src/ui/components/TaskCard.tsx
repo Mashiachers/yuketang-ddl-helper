@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { formatDateTime, formatRemainingTime, getUrgencyLevel, TYPE_LABELS, URGENCY_LABELS } from '../../core';
+import { formatDateTime, formatRemainingTime, getUrgencyLevel, TYPE_LABELS } from '../../core';
 import type { DeadlineChangeNotice, HomeworkItem } from '../../types';
-import { CalendarIcon, CheckCircleIcon, CheckIcon, ClockIcon, ExternalLinkIcon, EyeOffIcon } from './Icons';
+import { CalendarIcon, CheckCircleIcon, CheckIcon, EyeOffIcon } from './Icons';
 
 interface TaskCardProps {
   item: HomeworkItem;
   now: number;
   selected: boolean;
+  batchMode: boolean;
   isLocallyCompleted: boolean;
   deadlineChange?: DeadlineChangeNotice;
   onToggleSelect: (item: HomeworkItem) => void;
@@ -31,6 +32,7 @@ export function TaskCard({
   item,
   now,
   selected,
+  batchMode,
   isLocallyCompleted,
   deadlineChange,
   onToggleSelect,
@@ -45,7 +47,13 @@ export function TaskCard({
   const remainingText = urgency === 'submitted' ? '已完成' : formatRemainingTime(item.deadline, now);
 
   const showTypeTag = item.type !== 'other';
-  const showUrgencyTag = urgency !== 'normal' || isLocallyCompleted;
+  const deadlineDate = item.deadline === null ? null : new Date(item.deadline);
+  const today = new Date(now);
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const day = deadlineDate?.toDateString();
+  const dayLabel = deadlineDate && (day === today.toDateString() ? '今天' : day === tomorrow.toDateString() ? '明天'
+    : new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', ...(deadlineDate.getFullYear() !== today.getFullYear() && { year: 'numeric' }) }).format(deadlineDate));
   const canSetPersonalTarget = (item.deadline === null || item.isCustomDeadline) && urgency !== 'submitted';
 
   const openEditor = () => {
@@ -66,28 +74,25 @@ export function TaskCard({
   };
 
   return (
-    <article className={`ykt-card urgency-${urgency}${selected ? ' selected' : ''}`}>
-      <button
-        type="button"
-        className={`ykt-checkbox${selected ? ' checked' : ''}`}
-        aria-label={selected ? `取消勾选「${item.title}」` : `勾选「${item.title}」`}
-        aria-pressed={selected}
-        onClick={() => onToggleSelect(item)}
-      >
+    <article className="ykt-agenda-entry">
+      {batchMode && <button type="button" className={`ykt-checkbox${selected ? ' checked' : ''}`}
+        aria-label={`选择导出「${item.title}」`} aria-pressed={selected} onClick={() => onToggleSelect(item)}>
         {selected && <CheckIcon size={11} strokeWidth={2.8} />}
-      </button>
-
+      </button>}
       <div className="ykt-card-main">
-        <div className="ykt-card-tags">
-          <span className="ykt-tag course" title={item.courseName}>
-            {item.courseName}
-          </span>
-          {showTypeTag && <span className="ykt-tag">{TYPE_LABELS[item.type]}</span>}
-          {showUrgencyTag && (
-            <span className={`ykt-tag urgency-${urgency}`}>
-              {isLocallyCompleted ? '本地已划掉' : URGENCY_LABELS[urgency]}
-            </span>
-          )}
+        <div className="ykt-agenda-line">
+          <div className="ykt-agenda-title">{item.url
+            ? <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a>
+            : item.title}</div>
+          <div className={`ykt-agenda-time tabular urgency-${urgency}`} title={`${formatDateTime(item.deadline)} · ${remainingText}`}>
+            {deadlineDate ? <time dateTime={deadlineDate.toISOString()}>{dayLabel} {deadlineDate.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}</time> : '截止待定'}
+          </div>
+        </div>
+        <div className="ykt-agenda-meta">
+          <span>{item.courseName}</span>
+          {showTypeTag && <span>{TYPE_LABELS[item.type]}</span>}
+          {urgency === 'submitted' && <span>{isLocallyCompleted ? '本地已处理' : '已提交'}</span>}
+          {urgency === 'overdue' && <span>已逾期</span>}
           {item.isCustomDeadline && (
             <span className="ykt-tag custom-ddl" title="老师暂未在雨课堂设置正式截止时间，当前显示为你自己设定的目标时间">
               个人目标
@@ -107,34 +112,8 @@ export function TaskCard({
           )}
         </div>
 
-        <div className="ykt-card-title">{item.title}</div>
-
-        {item.summary && <div className="ykt-card-summary">{item.summary}</div>}
-
-        <div className="ykt-card-footer">
-          <div className="ykt-deadline-box tabular">
-            <span className={`ykt-remaining-pill urgency-${urgency}`}>
-              <ClockIcon size={12} />
-              <span>{remainingText}</span>
-            </span>
-            {item.deadline !== null ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{formatDateTime(item.deadline)}</span>
-              </>
-            ) : item.startTime ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>开始于 {formatDateTime(item.startTime)}</span>
-              </>
-            ) : (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>老师后续可能补设</span>
-              </>
-            )}
-          </div>
-
+        <div className="ykt-agenda-detail">
+          <div className="ykt-card-summary">{item.summary || (item.deadline === null && item.startTime ? '开始于 ' + formatDateTime(item.startTime) : '')}</div>
           <div className="ykt-card-ops">
             {canSetPersonalTarget && (
               <button
@@ -146,18 +125,6 @@ export function TaskCard({
               >
                 <CalendarIcon size={14} />
               </button>
-            )}
-            {item.url && (
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ykt-op-btn"
-                title="在新标签页打开雨课堂任务"
-                aria-label={`前往雨课堂查看「${item.title}」`}
-              >
-                <ExternalLinkIcon size={14} />
-              </a>
             )}
             <button
               type="button"
