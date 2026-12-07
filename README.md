@@ -4,15 +4,15 @@
 
 一款开源、纯本地、零外部服务器依赖的 **Chrome / Edge Manifest V3 浏览器插件 + 本机免 Cookie MCP / CLI 连接器**。帮助你一站式聚合雨课堂全课程待办作业与课程资料，支持 **RFC 5545 多级提醒日历（`.ics`）**、**图片课件无损合并 PDF**、**知识库 / NotebookLM 导出**，以及 **让 AI 客户端（T3 Code / Claude Desktop / Cursor / Codex 等）直接用中文查课、查作业、下课件**。
 
-> **当前版本**：`v0.3.0-beta`（免 Cookie 浏览器桥接 + 独立 MCP Server / CLI）。截至 2026-12-01，已在**长江雨课堂**实测免 Cookie 浏览器桥接全链路（课程列表、单课课件/作业发现、多页图片课件合并 PDF 与知识库 ZIP 导出），全程 **Cookie 永不离开浏览器**，扩展保持**零新增权限**。
+> **当前版本**：`v0.3.1-beta`（Claude 暖纸出版物 UI 重塑 + 日期手账待办看板 + 免 Cookie 浏览器桥接 MCP / CLI）。截至 2026-12-07，已在**长江雨课堂**实测免 Cookie 浏览器桥接全链路（课程列表、单课课件/作业发现、多页图片课件合并 PDF 与知识库 ZIP 导出），全程 **Cookie 永不离开浏览器**，扩展保持**零新增权限**。
 
 ---
 
 ## 界面预览（离线演示数据）
 
-| 悬浮待办 DDL 看板 | 课程资源中心（课件筛选 / 批量合 PDF） |
-| :---: | :---: |
-| <img src="docs/images/v0.3-ddl-board.png" width="340" alt="雨课堂待办 DDL 看板演示截图" /> | <img src="docs/images/v0.3-resource-center.png" width="340" alt="雨课堂课程资源中心演示截图" /> |
+| 待办手账（浅色暖纸） | 待办手账（深色暖炭） | 课程资源中心（首屏直出课件） |
+| :---: | :---: | :---: |
+| <img src="docs/images/claude-board-light.png" width="265" alt="雨课堂待办手账浅色演示截图" /> | <img src="docs/images/claude-board-dark.png" width="265" alt="雨课堂待办手账深色演示截图" /> | <img src="docs/images/claude-resources-light.png" width="265" alt="雨课堂课程资源中心演示截图" /> |
 
 ---
 
@@ -22,7 +22,7 @@
 
 适合日常查看全课程 DDL、导出日历 `.ics`、在网页里下载课件合并 PDF 或导出 NotebookLM 资料包：
 
-1. 前往本仓库右侧 [**Releases**](https://github.com/Mashiachers/yuketang-ddl-helper/releases) 下载 `yuketang-ddl-helper-v0.3.0-beta.zip`，**解压到一个不会被误删的固定文件夹**（例如 `D:\yuketang-ddl-helper\`）。
+1. 前往本仓库右侧 [**Releases**](https://github.com/Mashiachers/yuketang-ddl-helper/releases) 下载 `yuketang-ddl-helper-v0.3.1-beta.zip`，**解压到一个不会被误删的固定文件夹**（例如 `D:\yuketang-ddl-helper\`）。
 2. 在浏览器地址栏输入 `chrome://extensions/`（Edge 浏览器输入 `edge://extensions/`），打开右上角的 **开发者模式（Developer mode）**。
 
 <img width="766" height="136" alt="开启浏览器扩展开发者模式" src="https://github.com/user-attachments/assets/1d4e79ba-af2b-4ef3-bcda-534c526225ea" />
@@ -49,9 +49,9 @@
 #### 4 步完成接入（只需配对一次，以后自动重连）
 
 **第 1 步：准备本机 MCP 程序**
-- **直接用 Release 包（推荐）**：从 Releases 下载 `yuketang-connector-0.3.0-beta.tgz`，在任意空目录解压或全局/局部安装：
+- **直接用 Release 包（推荐）**：从 Releases 下载 `yuketang-connector-0.3.1-beta.tgz`，在任意空目录解压或全局/局部安装：
   ```powershell
-  npm install ./yuketang-connector-0.3.0-beta.tgz
+  npm install ./yuketang-connector-0.3.1-beta.tgz
   ```
 - **或从源码构建**：
   ```powershell
@@ -155,7 +155,7 @@ npm run typecheck
 npm test            # 247 项自动化单元、集成与安全测试
 npm run build       # 构建浏览器扩展 -> dist/
 npm run build:node  # 构建 Node CLI / MCP -> dist-node/
-npm run package     # 打包浏览器扩展安装包 -> release/yuketang-ddl-helper-v0.3.0-beta.zip
+npm run package     # 打包浏览器扩展安装包 -> release/yuketang-ddl-helper-v0.3.1-beta.zip
 ```
 
 ## 文档导航
@@ -175,6 +175,10 @@ npm run package     # 打包浏览器扩展安装包 -> release/yuketang-ddl-hel
 - **100% 纯本地运行 & 权限最小化**：仅申请 `storage`、`clipboardWrite` 与 `https://*.yuketang.cn/*` 权限；v0.3 免 Cookie 桥接**零新增权限**，Cookie 永远留在浏览器内，绝不上传至任何开发者或第三方服务器。
 - **严格只读边界**：仅读取当前已登录学生本人正常授权可访问的课程与资料元数据，**绝不包含任何自动签到、自动刷课、自动答题、自动提交或绕过 DRM/下载限制的功能**。
 - **提示词注入与脱敏防护**：所有导出 JSON / Markdown / ICS、MCP 返回文本与接口诊断均自动过滤凭据与敏感参数，并明确标注课程文本为不可信外部数据。
+
+## 反馈与适配共建
+
+如果你使用的是其他高校的雨课堂分支（如 `www.yuketang.cn`、`pro.yuketang.cn`、`huanghe.yuketang.cn` 或定制域名），或使用中遇到任何问题，欢迎通过 [**Issues**](https://github.com/Mashiachers/yuketang-ddl-helper/issues/new/choose) 使用对应模板反馈（提交前请勿粘贴 Cookie、配对码或学号）。如果觉得有帮助，也欢迎点一颗 **Star** 支持！
 
 ## License
 

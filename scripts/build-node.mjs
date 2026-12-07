@@ -17,7 +17,7 @@ await build({
 await mkdir(outdir, { recursive: true });
 await writeFile(outdir + '/package.json', JSON.stringify({
   name: 'yuketang-connector',
-  version: '0.3.0-beta',
+  version: '0.3.1-beta',
   private: true,
   engines: { node: '>=22' },
   bin: { yuketang: './cli.mjs', 'yuketang-mcp': './mcp.mjs' },

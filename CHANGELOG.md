@@ -2,6 +2,14 @@
 
 All notable changes to **Yuketang DDL Helper** are documented in this file.
 
+## [0.3.1-beta] — 2026-12-07
+
+### Changed
+- **Date-Grouped Agenda Board**: Redesigned the deadline board into a calm date-grouped agenda (`今天` / `明天` / `本周` / `稍后` / `截止待定` / `已逾期` / `已完成`) with direct clickable assignment titles, right-aligned tabular deadlines, and an explicit `批量操作` toggle that keeps checkboxes hidden during everyday reading.
+- **Claude Editorial Design Language (Light & Dark)**: Unified the drawer, agenda board, course resource center, AI workflow, settings, floating dock, and browser popup under a warm parchment (`#FAF9F5` / `#F5F4ED`) + warm charcoal (`#262624` / `#1F1E1D`) + matte terracotta (`#C96442` / `#D97757`) palette with editorial serif-sans typography and subtle 1px borders; removed legacy cold-blue gradients.
+- **Slimmed Course Resource Center**: Replaced the heavy 4-card top stats grid with a compact editorial summary strip and hid zero-count material type filters so actual courseware rows and download buttons appear above the fold.
+- **Community Onboarding**: Added sanitized GitHub Issue templates for bug reports and university Yuketang branch adaptation feedback, and refreshed README demo screenshots.
+
 ## [0.3.0-beta] — 2026-12-01
 
 ### Added
