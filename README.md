@@ -1,6 +1,7 @@
 # 雨课堂 DDL 助手（Yuketang DDL Helper）
 
 [![CI](https://github.com/Mashiachers/yuketang-ddl-helper/actions/workflows/ci.yml/badge.svg)](https://github.com/Mashiachers/yuketang-ddl-helper/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/yuketang-connector)](https://www.npmjs.com/package/yuketang-connector)
 [![Release](https://img.shields.io/github/v/release/Mashiachers/yuketang-ddl-helper)](https://github.com/Mashiachers/yuketang-ddl-helper/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
