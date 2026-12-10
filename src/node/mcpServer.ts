@@ -15,7 +15,7 @@ function isToolName(value: string): value is ToolName {
 
 export function createMcpServer(application: Pick<ReturnType<typeof createApplication>, 'run'>) {
   const server = new Server(
-    { name: 'yuketang-connector', version: '0.5.0' },
+    { name: 'yuketang-connector', version: '0.5.1' },
     {
       capabilities: { tools: {} },
       instructions: `This connector reads authorized course data and may update its local index. Download and export tools may create files locally. ${courseDataNotice}`,

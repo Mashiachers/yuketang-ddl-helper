@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "雨课堂 DDL 助手",
   "description": "纯本地运行的雨课堂全课程 DDL 手账、无损图片课件合 PDF 与免 Cookie 本机 MCP 桥接助手，支持 RFC 5545 多级提醒日历 (.ics) 与课程知识库导出。",
-  "version": "0.5.0",
-  "version_name": "0.5.0",
+  "version": "0.5.1",
+  "version_name": "0.5.1",
   "permissions": [
     "storage",
     "clipboardWrite"

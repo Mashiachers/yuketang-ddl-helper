@@ -301,7 +301,7 @@ describe('offline demo and export formats', () => {
     expect(paths.some(path => /\/离散信号频谱 \(2\)\.pdf$/.test(path))).toBe(true);
     expect(new Set(paths).size).toBe(paths.length);
     expect(manifest.stats.includedMaterialCount).toBe(5);
-    expect(manifest.generatorVersion).toBe('0.5.0');
+    expect(manifest.generatorVersion).toBe('0.5.1');
   });
 
   it('escapes hostile markup in markdown and drops credential-like fields and unsafe URLs in JSON', async () => {

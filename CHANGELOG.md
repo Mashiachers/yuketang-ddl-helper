@@ -2,6 +2,12 @@
 
 All notable changes to **Yuketang DDL Helper** are documented in this file.
 
+## [0.5.1] — 2026-12-10
+
+### Added
+- **Automated Release & npm Publish Workflow (`.github/workflows/release.yml`)**: Pushing a `v*` tag automatically verifies tag/version parity, runs `typecheck`, all 258 tests, extension `.zip` & connector `.tgz` packaging, MCP stdio smoke test, publishes the GitHub Release with attached artifacts, and publishes `yuketang-connector` to npm (`--access public --provenance`) when `NPM_TOKEN` is configured.
+- **Direct `npx -y yuketang-connector` Entrypoint**: Added the package-name `bin` alias (`yuketang-connector: ./mcp.mjs`) and `publishConfig: { access: "public" }` in `scripts/build-node.mjs` so users can run `npx -y yuketang-connector --login` without `-p`.
+
 ## [0.5.0] — 2026-12-10
 
 ### Added

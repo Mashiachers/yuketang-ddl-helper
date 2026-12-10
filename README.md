@@ -8,10 +8,10 @@
 
 纯本地、零外部服务器依赖的 **Chrome / Edge Manifest V3 扩展 + 独立本机 MCP / CLI 连接器**。聚焦三件真正高频的事：**全课程 DDL 手账与 `.ics` 日历**、**课程课件批量下载与图片课件无损合 PDF**、**直接接入 Claude Desktop / Cursor / Codex / T3 Code 查课、查作业、下课件**。
 
-> **当前版本**：`v0.5.0`（支持零扩展微信扫码直连 MCP、产品大瘦身、三大核心模块拆解、GitHub Actions CI 门禁）。已在**长江雨课堂**实盘验证 72 门课程全链路：纯 Node 独立模式列课 **~300 ms**、热缓存并发查询 **~3 ms**、单课 66 份课件发现 **~2.25 s**、5–6 MB 高清多页图片课件无损合 PDF **约 1–2 秒**。
+> **当前版本**：`v0.5.1`（`npx -y yuketang-connector` 一键零扩展微信扫码直连 MCP + 打 Tag 自动发 GitHub Release & npm publish 流水线）。已在**长江雨课堂**实盘验证 72 门课程全链路：纯 Node 独立模式列课 **~300 ms**、热缓存并发查询 **~3 ms**、单课 66 份课件发现 **~2.25 s**、5–6 MB 高清多页图片课件无损合 PDF **约 1–2 秒**。
 
 - **双模式本机接入（任选其一）**：
-  - **独立微信扫码模式（推荐 AI / MCP 用户）**：运行 `yuketang-mcp --login` 微信扫码一次即可，**无需 Chrome、无需安装扩展、无需开启开发者模式**，会话以 `0600` 权限原子保存在本机。
+  - **独立微信扫码模式（推荐 AI / MCP 用户）**：一条 `npx -y yuketang-connector --login` 微信扫码一次即可，**无需 Chrome、无需安装扩展、无需开启开发者模式**，会话以 `0600` 权限原子保存在本机。
   - **免 Cookie 浏览器桥接模式（可选）**：通过 `127.0.0.1` 加密配对回环 WebSocket 复用浏览器登录态，支持 MV3 Service Worker 后台直连，Cookie 永不离开浏览器，扩展零新增权限。
 - **按需同步与并发加速**：列课秒级返回，单课资料按需拉取（不扫描历史学期）；读写分离并发 + Singleflight 去重 + 内存热索引缓存 + 流水线并发拉取与单次分配 PDF 合并。
 
@@ -31,7 +31,7 @@
 
 适合日常查看全课程 DDL、导出 `.ics` 日历、下载课件与合并图片课件 PDF：
 
-1. **下载解压**：前往 [**Releases**](https://github.com/Mashiachers/yuketang-ddl-helper/releases/latest) 下载 `yuketang-ddl-helper-v0.5.0.zip`，解压到固定目录（如 `D:\yuketang-ddl-helper\`）。
+1. **下载解压**：前往 [**Releases**](https://github.com/Mashiachers/yuketang-ddl-helper/releases/latest) 下载 `yuketang-ddl-helper-v0.5.1.zip`，解压到固定目录（如 `D:\yuketang-ddl-helper\`）。
 2. **加载扩展**：打开 `chrome://extensions/`（或 `edge://extensions/`），开启右上角 **开发者模式** → 点击 **加载已解压的扩展程序** → 选择包含 `manifest.json` 的解压目录。
 3. **打开雨课堂**：登录雨课堂网页，点击右下角悬浮入口即可使用 **待办看板**、**课程资源** 与 **设置**（未登录可在「设置」开启 **演示模式** 体验）。
 
@@ -49,30 +49,33 @@
 
 #### 推荐：独立微信扫码登录（零浏览器扩展、无需开发者模式）
 
-1. **安装并扫码登录一次**（自动弹出本机 `127.0.0.1` 暖纸风微信扫码页，登录会话仅保存在本机 `0600` 文件 `~/.yuketang-connector/session.default.json`）：
+1. **一条命令完成微信扫码登录**（自动弹出本机 `127.0.0.1` 暖纸风微信扫码页，会话仅保存在本机 `0600` 文件 `~/.yuketang-connector/session.default.json`）：
    ```powershell
-   # 方式 A：安装 Release 中的 yuketang-connector-0.5.0.tgz
-   npm install ./yuketang-connector-0.5.0.tgz
-   npx yuketang-mcp --login
+   # 方式 A：通过 npm 直接 npx 运行（无需手动下载）
+   npx -y yuketang-connector --login
 
-   # 方式 B：从源码构建运行
+   # 方式 B：离线安装 Release 中的 yuketang-connector-0.5.1.tgz
+   npm install ./yuketang-connector-0.5.1.tgz
+   npx yuketang-connector --login
+
+   # 方式 C：从源码构建运行
    npm ci && npm run build:node
    node dist-node/mcp.mjs --login
    ```
-   > 退出登录执行 `npx yuketang-mcp --logout`；切换雨课堂分支可设置 `YUKETANG_ORIGIN=https://www.yuketang.cn` 等。
+   > 退出登录执行 `npx -y yuketang-connector --logout`；切换雨课堂分支可设置 `YUKETANG_ORIGIN=https://www.yuketang.cn` 等。
 
 2. **在 AI 客户端添加 stdio MCP 配置**（Claude Desktop / Cursor / Codex / T3 Code）：
    ```json
    {
      "mcpServers": {
        "yuketang": {
-         "command": "node",
-         "args": ["C:/path/to/yuketang-ddl-helper/dist-node/mcp.mjs"]
+         "command": "npx",
+         "args": ["-y", "yuketang-connector"]
        }
      }
    }
    ```
-   > 无需任何环境变量即可自动使用本机扫码会话；想先用离线假数据试跑，可加 `"env": { "YUKETANG_DEMO": "1" }`。
+   > 从源码构建运行时，把 `command` / `args` 改为 `"command": "node", "args": ["C:/path/to/yuketang-ddl-helper/dist-node/mcp.mjs"]` 即可。想先用离线假数据试跑，可加 `"env": { "YUKETANG_DEMO": "1" }`。
 
 <details>
 <summary>备选：免 Cookie 浏览器扩展桥接模式（Cookie 永不离开浏览器，需配合方式一扩展）</summary>

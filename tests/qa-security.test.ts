@@ -323,7 +323,7 @@ describe('registered browser backend integration without a live account', () => 
       const download = downloads.at(-1)!;
       expect(download.name).toBe(output.filename);
       expect(download.blob.size).toBe(output.bytesLength);
-      expect(output.manifest).toMatchObject({ mode, schemaVersion: '0.2.0', generatorVersion: '0.5.0', stats: { courseCount: 2 } });
+      expect(output.manifest).toMatchObject({ mode, schemaVersion: '0.2.0', generatorVersion: '0.5.1', stats: { courseCount: 2 } });
       if (mode === 'json-only') expect(JSON.parse(await download.blob.text()).courses).toHaveLength(2);
       else if (mode === 'markdown-only') expect(await download.blob.text()).toContain(course.name);
       else {
