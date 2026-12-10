@@ -36,7 +36,7 @@ await writeFile(outdir + '/package.json', JSON.stringify({
   ],
   engines: { node: '>=22' },
   publishConfig: { access: 'public' },
-  bin: { 'yuketang-connector': './mcp.mjs', 'yuketang-mcp': './mcp.mjs', yuketang: './cli.mjs' },
+  bin: { 'yuketang-connector': 'mcp.mjs', 'yuketang-mcp': 'mcp.mjs', yuketang: 'cli.mjs' },
   files: ['cli.mjs', 'mcp.mjs', 'README.md', 'LICENSE'],
   dependencies: { '@modelcontextprotocol/sdk': project.devDependencies['@modelcontextprotocol/sdk'] },
   optionalDependencies: { sharp: project.devDependencies.sharp },
