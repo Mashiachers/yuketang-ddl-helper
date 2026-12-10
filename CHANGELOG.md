@@ -2,6 +2,26 @@
 
 All notable changes to **Yuketang DDL Helper** are documented in this file.
 
+## [0.4.0] — 2026-12-10
+
+### Performance
+- **Pipelined Slide Download & PDF Assembly**: Parallelized slide page fetching and image conversion (`SLIDE_PAGE_CONCURRENCY = 6`), upgraded `pdf.ts` to single-allocation `Uint8Array` writing with O(1) JPEG EOI fast-path, and upgraded `zip.ts` CRC32 to slicing-by-4 lookup tables.
+- **Concurrent MCP Reads & Singleflight Deduplication**: Replaced the global serial queue in `src/node/application.ts` with lock-free concurrent reads, ref-counted singleflight sync coalescing, and an mtime/size-validated in-memory hot index cache (`indexStorage.ts`).
+- **Faster Course Discovery & Bridge Transport**: Parallelized per-course chapter/announcement discovery and slide hydration (`adapter.ts`), added 32-bit word XOR WebSocket unmasking (`bridgeServer.ts`), native `Uint8Array.prototype.toBase64` with chunked fallback (`bridgeTab.ts`), and zero-allocation UTF-8 frame limit checks (`bridgeClient.ts`).
+
+### Changed & Polished
+- **Authentic Anthropic / Claude Editorial UI**: Aligned light (`#faf9f5` / `#f5f4ed` / `#f0eee6`) and dark (`#141413` / `#1a1918` / `#262624`) tokens, adopted warm-charcoal primary CTAs with restrained Clay (`#d97757` / `#c6613f`) accents, removed heavy glassmorphism/drop shadows, unified `preview.css`, and fixed drawer right-edge clipping on narrow/vertical-tab Chrome viewports.
+- **Sharper MCP UX & Reliability**:
+  - Set `annotations.readOnlyHint: true` on all 7 query tools (`list_*` / `get_*`) to eliminate unnecessary approval prompts in MCP clients.
+  - Added optional `query` and `limit` parameters to `list_courses`, `list_assignments`, and `list_course_materials`.
+  - Organized downloads and exports into sanitized course-named subdirectories with collision suffixes (`-2.pdf`) while keeping `0o700`/`0o600`, `flag: 'wx'`, and active-extension neutralization.
+  - Added PID + timestamp stale-lock auto-recovery to `bridge.json.lock` and surfaced safe, actionable public error codes (`port-in-use`, `sharp-missing`, `permission-denied`, `index-locked`).
+- **Multi-Branch CDN Unification & Repo Hygiene**: Unified strict HTTPS URL validation (`parseSafeHttpsUrl`) and multi-branch Yuketang CDN allowlisting (`isAllowedSlideCdnOrigin`) into `src/core/platform/detector.ts`; cleaned duplicate issue templates and stale workflow handoffs; made `dist-node/package.json` publish-ready for npm/`npx`.
+
+### Verification
+- Passed 253 automated unit, integration, and security tests across 10 suites (`npm run typecheck`, `npm test`, `npm run build`, `npm run build:node`, `scripts/smoke-mcp.mjs`).
+- Live-verified on `changjiang.yuketang.cn` (72 courses): course listing in ~160–220 ms, single-course full discovery (65 materials + 13 exams) sped up from 5.9 s to 2.4 s (2.4x), hot-cached concurrent reads in 2.4–3.7 ms, and 6.15 MB multi-page slide PDF merge in ~1–2 s.
+
 ## [0.3.1-beta] — 2026-12-07
 
 ### Changed

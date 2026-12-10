@@ -1,6 +1,6 @@
 {
   "name": "yuketang-ddl-helper",
-  "version": "0.3.1-beta",
+  "version": "0.4.0",
   "description": "An open-source, local-first, AI-ready browser extension and cookie-free MCP/CLI connector for Yuketang.",
   "private": true,
   "type": "module",

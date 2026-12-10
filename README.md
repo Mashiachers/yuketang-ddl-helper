@@ -4,8 +4,10 @@
 
 纯本地、零外部服务器依赖的 **Chrome / Edge Manifest V3 扩展 + 本机免 Cookie MCP / CLI 连接器**。聚合雨课堂全课程 DDL 与课件资料，支持 **RFC 5545 多级提醒日历（`.ics`）**、**图片课件并发无损合 PDF**、**NotebookLM / 知识库 ZIP 导出**，以及让 **Claude Desktop / Cursor / Codex / T3 Code** 直接用自然语言查课、查作业、下课件。
 
+> **当前版本**：`v0.4.0`（核心链路并发提速 + Anthropic/Claude 暖纸出版物 UI 精修 + 免 Cookie 本机 MCP 体验打磨）。截至 2026-12-10，已在**长江雨课堂**实盘验证 72 门课程全链路：列课 ~200 ms、热缓存并发查询 ~3 ms、单课 65 份课件发现提速 2.4x、6.15 MB 多页高清图片课件无损合 PDF 约 1–2 秒。
+
 - **免 Cookie 本机架构**：Node MCP 在 `127.0.0.1` 启动加密配对的回环 WebSocket 桥接，扩展复用浏览器已有登录态执行严格只读查询——**无需 F12 复制 Cookie，Cookie 永不离开浏览器，扩展零新增权限**。
-- **按需同步与并发加速**：课程列表秒级返回，单课资料按需拉取（不扫描历史学期）；并发读查询 + Singleflight 去重 + 内存热索引缓存 + 流水线并发拉取与合并多页幻灯片 PDF。
+- **按需同步与并发加速**：课程列表秒级返回，单课资料按需拉取（不扫描历史学期）；读写分离并发 + Singleflight 去重 + 内存热索引缓存 + 流水线并发拉取与单次分配 PDF 合并。
 
 ---
 
@@ -23,7 +25,7 @@
 
 适合日常查看全课程 DDL、导出 `.ics` 日历、合并图片课件 PDF 与导出 NotebookLM 资料包：
 
-1. **下载解压**：前往 [**Releases**](https://github.com/Mashiachers/yuketang-ddl-helper/releases) 下载 `yuketang-ddl-helper-v0.3.1-beta.zip`，解压到固定目录（如 `D:\yuketang-ddl-helper\`）。
+1. **下载解压**：前往 [**Releases**](https://github.com/Mashiachers/yuketang-ddl-helper/releases/latest) 下载 `yuketang-ddl-helper-v0.4.0.zip`，解压到固定目录（如 `D:\yuketang-ddl-helper\`）。
 2. **加载扩展**：打开 `chrome://extensions/`（或 `edge://extensions/`），开启右上角 **开发者模式** → 点击 **加载已解压的扩展程序** → 选择包含 `manifest.json` 的解压目录。
 3. **打开雨课堂**：登录雨课堂网页，点击右下角悬浮入口即可使用待办看板、课程资源与 AI 工作流（未登录可在「设置」开启 **演示模式** 体验）。
 
@@ -43,14 +45,15 @@
 
 1. **安装并生成一次性配对码**（配对密钥仅保存在 `~/.yuketang-connector/bridge.json`，请勿外泄）：
    ```powershell
-   # 方式 A：直接通过 npx（发布到 npm 后）或安装 Release 中的 .tgz
-   npx -y -p yuketang-connector yuketang-mcp --pair
+   # 方式 A：下载 Release 中的 yuketang-connector-0.4.0.tgz 安装
+   npm install ./yuketang-connector-0.4.0.tgz
+   npx yuketang-mcp --pair
 
    # 方式 B：从源码构建运行
    npm ci && npm run build && npm run build:node
    node dist-node/mcp.mjs --pair
    ```
-2. **在浏览器扩展弹窗完成配对**：保持至少一个已登录雨课堂标签页打开 → 点击工具栏扩展图标 → 在 **「本机 AI 桥接（免 Cookie）」** 粘贴 `ykt1:...` 配对码 → 点击 **「连接本机 AI」**。
+2. **在浏览器扩展弹窗完成配对**：保持至少一个已登录雨课堂标签页打开 → 点击工具栏扩展图标 → 在底部 **「本机 MCP 桥接」** 粘贴 `ykt1:...` 配对码 → 点击 **「配对」**。
 
    <img src="docs/images/v0.3-bridge-pairing.png" width="720" alt="浏览器扩展与本机 MCP 免 Cookie 配对示意图" />
 
@@ -74,7 +77,7 @@
 
 | 提示 / 错误码 | 原因与解决方法 |
 | :--- | :--- |
-| `bridge-offline` / 弹窗「等待本机 MCP」 | AI 客户端尚未启动 MCP 进程；发起一次雨课堂对话或重启客户端即可自动连上。 |
+| `bridge-offline` / 弹窗「等待连接」 | AI 客户端尚未启动 MCP 进程；发起一次雨课堂对话或重启客户端即可自动连上。 |
 | `yuketang-tab-not-open` | 浏览器中未打开对应雨课堂站点标签页；打开并登录雨课堂网页后重试。 |
 | `bridge-auth-failed` / 配对码失效 | 运行过 `--reset-pair` 或更换了状态目录；重新执行 `--pair` 并在弹窗重新配对。 |
 | `unauthorized` | 浏览器内雨课堂登录已过期；在网页重新登录并刷新即可。 |
