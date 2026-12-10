@@ -1,10 +1,10 @@
 # 雨课堂 DDL 助手（Yuketang DDL Helper）
 
-**An open-source, local-first, cookie-free MCP connector & browser extension for Yuketang.**
+**An open-source, local-first browser extension and zero-tab cookie-free MCP/CLI connector for Yuketang.**
 
-纯本地、零外部服务器依赖的 **Chrome / Edge Manifest V3 扩展 + 本机免 Cookie MCP / CLI 连接器**。聚合雨课堂全课程 DDL 与课件资料，支持 **RFC 5545 多级提醒日历（`.ics`）**、**图片课件并发无损合 PDF**、**NotebookLM / 知识库 ZIP 导出**，以及让 **Claude Desktop / Cursor / Codex / T3 Code** 直接用自然语言查课、查作业、下课件。
+纯本地、零外部服务器依赖的 **Chrome / Edge Manifest V3 扩展 + 本机免 Cookie MCP / CLI 连接器**。聚焦三件真正高频的事：**全课程 DDL 手账与 `.ics` 日历**、**课程课件批量下载与图片课件无损合 PDF**、**无需保持网页打开的免 Cookie 本机 MCP**（让 Claude Desktop / Cursor / Codex / T3 Code 直接查课、查作业、下课件）。
 
-> **当前版本**：`v0.4.0`（核心链路并发提速 + Anthropic/Claude 暖纸出版物 UI 精修 + 免 Cookie 本机 MCP 体验打磨）。截至 2026-12-10，已在**长江雨课堂**实盘验证 72 门课程全链路：列课 ~200 ms、热缓存并发查询 ~3 ms、单课 65 份课件发现提速 2.4x、6.15 MB 多页高清图片课件无损合 PDF 约 1–2 秒。
+> **当前版本**：`v0.5.0`（精简产品聚焦三大核心能力、拆解核心模块与样式架构、接入 GitHub Actions CI）。已在**长江雨课堂**实盘验证 72 门课程全链路：列课 ~200 ms、热缓存并发查询 ~3 ms、单课 65 份课件发现 ~2.4 s、6.15 MB 多页高清图片课件无损合 PDF 约 1–2 秒。
 
 - **免 Cookie 本机架构（无需保持网页打开）**：Node MCP 在 `127.0.0.1` 启动加密配对的回环 WebSocket 桥接，扩展在有雨课堂标签页时优先复用页面，**即使关闭所有雨课堂网页，扩展 Service Worker 也会在后台自动带凭据直连只读查询**——无需 F12 复制 Cookie，Cookie 永不离开浏览器，扩展零新增权限。
 - **按需同步与并发加速**：课程列表秒级返回，单课资料按需拉取（不扫描历史学期）；读写分离并发 + Singleflight 去重 + 内存热索引缓存 + 流水线并发拉取与单次分配 PDF 合并。
@@ -23,11 +23,11 @@
 
 ### 方式一：只用浏览器扩展（零命令行，无需 Node.js）
 
-适合日常查看全课程 DDL、导出 `.ics` 日历、合并图片课件 PDF 与导出 NotebookLM 资料包：
+适合日常查看全课程 DDL、导出 `.ics` 日历、下载课件与合并图片课件 PDF：
 
-1. **下载解压**：前往 [**Releases**](https://github.com/Mashiachers/yuketang-ddl-helper/releases/latest) 下载 `yuketang-ddl-helper-v0.4.0.zip`，解压到固定目录（如 `D:\yuketang-ddl-helper\`）。
+1. **下载解压**：前往 [**Releases**](https://github.com/Mashiachers/yuketang-ddl-helper/releases/latest) 下载 `yuketang-ddl-helper-v0.5.0.zip`，解压到固定目录（如 `D:\yuketang-ddl-helper\`）。
 2. **加载扩展**：打开 `chrome://extensions/`（或 `edge://extensions/`），开启右上角 **开发者模式** → 点击 **加载已解压的扩展程序** → 选择包含 `manifest.json` 的解压目录。
-3. **打开雨课堂**：登录雨课堂网页，点击右下角悬浮入口即可使用待办看板、课程资源与 AI 工作流（未登录可在「设置」开启 **演示模式** 体验）。
+3. **打开雨课堂**：登录雨课堂网页，点击右下角悬浮入口即可使用 **待办看板**、**课程资源** 与 **设置**（未登录可在「设置」开启 **演示模式** 体验）。
 
 <details>
 <summary>展开查看 Chrome / Edge 加载已解压扩展截图</summary>
@@ -39,37 +39,45 @@
 
 ---
 
-### 方式二：接入 AI 客户端（免 Cookie 本机 MCP，需 Node.js >= 22）
+### 方式二：接入 AI 客户端（纯 Node 本机 MCP，需 Node.js >= 22）
 
-先完成「方式一」加载浏览器扩展，然后只需配对一次，后续自动重连：
+#### 推荐：独立微信扫码登录（零浏览器扩展、无需开发者模式）
 
-1. **安装并生成一次性配对码**（配对密钥仅保存在 `~/.yuketang-connector/bridge.json`，请勿外泄）：
+1. **安装并扫码登录一次**（自动弹出本机 `127.0.0.1` 暖纸风微信扫码页，登录会话仅保存在本机 `0600` 文件 `~/.yuketang-connector/session.default.json`）：
    ```powershell
-   # 方式 A：下载 Release 中的 yuketang-connector-0.4.0.tgz 安装
-   npm install ./yuketang-connector-0.4.0.tgz
-   npx yuketang-mcp --pair
+   # 方式 A：安装 Release 中的 yuketang-connector-0.5.0.tgz
+   npm install ./yuketang-connector-0.5.0.tgz
+   npx yuketang-mcp --login
 
    # 方式 B：从源码构建运行
-   npm ci && npm run build && npm run build:node
-   node dist-node/mcp.mjs --pair
+   npm ci && npm run build:node
+   node dist-node/mcp.mjs --login
    ```
-2. **在浏览器扩展弹窗完成配对**：在浏览器里登录一次雨课堂（之后关掉网页也可继续用）→ 点击工具栏扩展图标 → 在底部 **「本机 MCP 桥接」** 粘贴 `ykt1:...` 配对码 → 点击 **「配对」**。
+   > 退出登录执行 `npx yuketang-mcp --logout`；切换雨课堂分支可设置 `YUKETANG_ORIGIN=https://www.yuketang.cn` 等。
 
-   <img src="docs/images/v0.3-bridge-pairing.png" width="720" alt="浏览器扩展与本机 MCP 免 Cookie 配对示意图" />
-
-3. **在 AI 客户端添加 stdio MCP 配置**（Claude Desktop / Cursor / Codex / T3 Code）：
+2. **在 AI 客户端添加 stdio MCP 配置**（Claude Desktop / Cursor / Codex / T3 Code）：
    ```json
    {
      "mcpServers": {
        "yuketang": {
          "command": "node",
-         "args": ["C:/path/to/yuketang-ddl-helper/dist-node/mcp.mjs"],
-         "env": { "YUKETANG_BRIDGE": "1" }
+         "args": ["C:/path/to/yuketang-ddl-helper/dist-node/mcp.mjs"]
        }
      }
    }
    ```
-   > 已安装 npm / Release `.tgz` 包时，可将 `command`/`args` 替换为 `"command": "npx", "args": ["-y", "-p", "yuketang-connector", "yuketang-mcp"]`。想先用离线假数据试跑，只需把环境变量改为 `"YUKETANG_DEMO": "1"`。
+   > 无需任何环境变量即可自动使用本机扫码会话；想先用离线假数据试跑，可加 `"env": { "YUKETANG_DEMO": "1" }`。
+
+<details>
+<summary>备选：免 Cookie 浏览器扩展桥接模式（Cookie 永不离开浏览器，需配合方式一扩展）</summary>
+
+1. 运行 `node dist-node/mcp.mjs --pair`（或 `npx yuketang-mcp --pair`）生成一次性配对码。
+2. 在扩展弹窗底部 **「本机 MCP 桥接」** 粘贴 `ykt1:...` 配对码点 **「配对」**（配对后即使关掉所有雨课堂网页，只要 Chrome 运行即可后台直连）。
+3. 在上方 MCP 配置中加上 `"env": { "YUKETANG_BRIDGE": "1" }`。
+
+<img src="docs/images/v0.3-bridge-pairing.png" width="720" alt="浏览器扩展与本机 MCP 免 Cookie 配对示意图" />
+
+</details>
 
 连接成功后，直接对 AI 说「列出我的雨课堂课程」「看看《数字信号处理》有哪些未交作业和课件」「把第 3 章幻灯片下载成 PDF」即可；下载与导出文件按课程子目录存放在 `~/Yuketang-exports/`（可用 `YUKETANG_OUTPUT_DIR` 自定义）。
 
@@ -80,7 +88,7 @@
 | `bridge-offline` / 弹窗「等待连接」 | AI 客户端尚未启动 MCP 进程；发起一次雨课堂对话或重启客户端即可自动连上。 |
 | `yuketang-tab-not-open` | 仅在请求未指定站点 `origin` 且无雨课堂标签页在线时触发；打开任意雨课堂页面或配置 `YUKETANG_ORIGIN` 即可自动后台直连。 |
 | `bridge-auth-failed` / 配对码失效 | 运行过 `--reset-pair` 或更换了状态目录；重新执行 `--pair` 并在弹窗重新配对。 |
-| `unauthorized` | 浏览器内雨课堂登录已过期；在网页重新登录并刷新即可。 |
+| `unauthorized` | 本机登录会话或浏览器雨课堂登录已过期；运行 `yuketang-mcp --login` 重新微信扫码（或刷新浏览器雨课堂）即可。 |
 | `port-in-use` | 默认回环端口 `24680` 被占用；设置 `YUKETANG_BRIDGE_PORT` 更换端口并重新配对。 |
 | `sharp-missing` | PNG/WebP 幻灯片转 PDF 需要可选依赖 `sharp`；在安装目录执行 `npm install sharp`（JPEG 课件无需 `sharp`）。 |
 
@@ -90,9 +98,9 @@
 
 ## 核心能力
 
-- **全课程 DDL 手账看板**：多分支自动探测 + Shadow DOM 样式隔离；支持「截止待定」与个人目标 DDL（老师补设时自动切换）；RFC 5545 三级提醒 `.ics` 导出（`-P3D` / `-P1D` / `-PT3H`），稳定 `UID` 去重。
-- **课程资源中心 & AI 导出**：分页扫描章节、课件（PDF / PPT / 图片幻灯片）、附件与公告；本地 `SHA-256` 增量索引去重；纯 TypeScript PDF 1.4 引擎按原始页序并发合并图片课件；支持 5 种 AI-Ready 导出（`knowledge-base`、`notebooklm`、`ai-context`、`json-only`、`markdown-only`，Schema `0.2.0`）。
-- **本机免 Cookie MCP & CLI**：暴露 9 个标准 MCP 工具（全部查询工具标记 `readOnlyHint: true`，列表工具支持 `query` 关键词过滤与 `limit` 分页）；零依赖 RFC 6455 本机回环 WebSocket，校验 `Origin: chrome-extension://`、高熵 Token 与扩展 ID 绑定。
+- **全课程 DDL 手账 & `.ics` 日历**：多分支自动探测 + Shadow DOM 样式隔离；按日期分组展示（今天 / 明天 / 本周 / 稍后 / 截止待定 / 已逾期 / 已完成），支持「截止待定」与个人目标 DDL（老师补设时自动切换）；一键导出 RFC 5545 三级提醒 `.ics` 日历（`-P3D` / `-P1D` / `-PT3H`），稳定 `UID` 去重。
+- **课程课件 & 图片课件无损合 PDF**：分页扫描章节、课件（PDF / PPT / 图片幻灯片）、附件与公告；本地 `SHA-256` 增量索引去重；纯 TypeScript PDF 1.4 引擎按原始页序并发无损合并图片课件；支持 3 种课程存档导出（`knowledge-base`、`json-only`、`markdown-only`，Schema `0.2.0`）。
+- **免 Cookie 本机 MCP & CLI（零标签页后台直连）**：暴露 9 个标准 MCP 工具（7 个查询工具全部标记 `readOnlyHint: true`，列表工具支持 `query` 关键词过滤与 `limit` 分页）；零依赖 RFC 6455 本机回环 WebSocket，校验 `Origin: chrome-extension://`、高熵 Token 与扩展 ID 绑定。
 
 ---
 
@@ -106,7 +114,7 @@
 | 黄河雨课堂 | `huanghe.yuketang.cn` | 兼容探测（待实测） | `experimental`（欢迎反馈） |
 | 高校定制分支 | `*.yuketang.cn` | 兼容探测（待实测） | `experimental`（欢迎提 Issue 附脱敏样本） |
 
-长江雨课堂已实测 `courses-v2-list`、`classroom-detail-v2`、`learn-logs-v2`、`course-progress-c27`、`lesson-summary-v3`、`lesson-presentation-v3` 与 `discussion-announcements-v2`；其余跨分支端点保持 `experimental: true`。详见 [API_RESEARCH.md](docs/agent-workflow/reports/API_RESEARCH.md)。
+长江雨课堂已实测 `courses-v2-list`、`classroom-detail-v2`、`learn-logs-v2`、`course-progress-c27`、`lesson-summary-v3`、`lesson-presentation-v3` 与 `discussion-announcements-v2`；其余跨分支端点保持 `experimental: true`。详见 [API_RESEARCH.md](docs/API_RESEARCH.md)。
 
 ---
 
@@ -124,10 +132,10 @@ npm run package     # 打包浏览器扩展 -> release/yuketang-ddl-helper-v*.zi
 ## 文档导航
 
 - [Node CLI & 免 Cookie MCP 指南](docs/NODE_CONNECTOR.md)
-- [课程资源导出与 AI 工作流指南](docs/RESOURCE_EXPORT_GUIDE.md)
+- [课程资源下载与知识库导出指南](docs/RESOURCE_EXPORT_GUIDE.md)
 - [JSON Schema (`0.2.0`) 说明](docs/JSON_SCHEMA.md)
-- [架构设计](docs/agent-workflow/ARCHITECTURE.md) · [架构决策记录（ADRs）](docs/agent-workflow/DECISIONS.md)
-- [接口调研报告](docs/agent-workflow/reports/API_RESEARCH.md) · [安全审查报告](docs/agent-workflow/reports/SECURITY_REVIEW.md) · [测试计划](docs/agent-workflow/reports/TEST_PLAN.md)
+- [架构设计](docs/ARCHITECTURE.md)
+- [接口调研报告](docs/API_RESEARCH.md) · [安全与隐私审查](docs/SECURITY_REVIEW.md)
 - [变更日志 CHANGELOG](CHANGELOG.md)
 
 ---

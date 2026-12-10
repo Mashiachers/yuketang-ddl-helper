@@ -2,6 +2,25 @@
 
 All notable changes to **Yuketang DDL Helper** are documented in this file.
 
+## [0.5.0] — 2026-12-10
+
+### Added
+- **Standalone WeChat QR Login (`yuketang-mcp --login` / `yuketang login`)**: Zero-browser, zero-extension, zero-developer-mode local login using Node 22 native `WebSocket` + local `127.0.0.1` Claude-styled QR page + `/pc/web_login` exchange, persisted atomically to `~/.yuketang-connector/session.<profile>.json` (`0600`) and auto-loaded by MCP & CLI (`--logout` / `logout` supported).
+- **Zero-Tab MV3 Service Worker Direct Bridge**: Extension bridge automatically falls back to Service Worker `credentials: 'include'` direct fetch when all Yuketang tabs are closed, keeping zero new permissions.
+- **GitHub Actions CI**: Added `.github/workflows/ci.yml` running on `push` (`main`) and `pull_request` on Node.js 22 (`npm ci`, `npm run typecheck`, `npm test`, `npm run build`, `npm run build:node`, and `node scripts/smoke-mcp.mjs`).
+
+### Changed & Slimmed
+- **Sharper 3-Pillar Product Focus (DDL Agenda + `.ics`, Courseware & Lossless Slide PDF, Zero-Tab Cookie-Free MCP)**:
+  - Removed gimmicky AI Prompt generation (`src/core/prompt/formatter.ts`, `PromptPanel.tsx`, `AiWorkflowPanel.tsx`, `MarkdownPreview.tsx`, and popup/drawer AI prompt buttons).
+  - Simplified the drawer to 3 clean tabs: **待办看板** / **课程资源** / **设置**.
+  - Streamlined course exports across the extension, Node CLI, and MCP server to 3 clean modes: `knowledge-base`, `json-only`, and `markdown-only` (removed `notebooklm` and `ai-context` modes and `study_prompt.md`).
+- **Modular Architecture Decomposition**:
+  - Split `src/core/resources/adapter.ts` into focused modules (`sanitize.ts`, `http.ts`, `parsers.ts`, and `adapter.ts`) while preserving all security invariants and public re-exports.
+  - Split `src/ui/styles/drawer.css` into `tokens.css`, `layout.css`, and `views.css` (imported cleanly by `drawer.css`) and extracted pure state helpers from `useResourceCenter.ts` into `resourceHelpers.ts`.
+- **Cleaner Open-Source Docs & Repo Hygiene**:
+  - Promoted `ARCHITECTURE.md`, `API_RESEARCH.md`, and `SECURITY_REVIEW.md` directly into `docs/` with updated links, and removed internal `docs/agent-workflow/` process reports as well as root `AGENTS.md` / `GEMINI.md` files.
+  - Bumped extension, Node connector, and MCP server versions to `0.5.0` while keeping MV3 permissions strictly minimal (`storage`, `clipboardWrite`, `https://*.yuketang.cn/*`).
+
 ## [0.4.0] — 2026-12-10
 
 ### Performance

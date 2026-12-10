@@ -49,14 +49,9 @@ export interface ReminderConfig {
   enabled: boolean;
 }
 
-export type PromptPresetId = 'weekly-plan' | 'emergency-48h' | 'concise-checklist' | 'custom';
-
 export interface UserSettings {
   cacheTtlMinutes: number;
   reminders: ReminderConfig[];
-  promptPreset: PromptPresetId;
-  customPromptTemplate: string;
-  freeTimeNotes: string;
   useDemoMode: boolean;
   showSubmitted: boolean;
   showExpired: boolean;

@@ -12,9 +12,6 @@ export const DEFAULT_REMINDERS: ReminderConfig[] = [
 export const DEFAULT_SETTINGS: UserSettings = {
   cacheTtlMinutes: 15,
   reminders: DEFAULT_REMINDERS,
-  promptPreset: 'weekly-plan',
-  customPromptTemplate: '',
-  freeTimeNotes: '',
   useDemoMode: false,
   showSubmitted: false,
   showExpired: true,
@@ -58,7 +55,21 @@ async function remove(key: string): Promise<void> {
 }
 
 export async function getSettings(): Promise<UserSettings> {
-  return { ...structuredClone(DEFAULT_SETTINGS), ...(await read<Partial<UserSettings>>('settings')) };
+  const defaults = structuredClone(DEFAULT_SETTINGS);
+  const stored = await read<Partial<UserSettings>>('settings');
+  if (!stored || typeof stored !== 'object') return defaults;
+  const next: UserSettings = {
+    cacheTtlMinutes: stored.cacheTtlMinutes ?? defaults.cacheTtlMinutes,
+    reminders: Array.isArray(stored.reminders) ? stored.reminders : defaults.reminders,
+    useDemoMode: stored.useDemoMode ?? defaults.useDemoMode,
+    showSubmitted: stored.showSubmitted ?? defaults.showSubmitted,
+    showExpired: stored.showExpired ?? defaults.showExpired,
+    maxOverdueDays: stored.maxOverdueDays ?? defaults.maxOverdueDays,
+    maxTbdAgeDays: stored.maxTbdAgeDays ?? defaults.maxTbdAgeDays,
+    theme: stored.theme ?? defaults.theme,
+  };
+  if (stored.dockPosition) next.dockPosition = stored.dockPosition;
+  return next;
 }
 export const saveSettings = (settings: UserSettings) => write('settings', settings);
 export async function getOverrides(): Promise<LocalOverrides> {

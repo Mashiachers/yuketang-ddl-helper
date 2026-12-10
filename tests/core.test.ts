@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HomeworkItem, SyncResult } from '../src/types';
 import {
   buildIcsContent, buildRequestHeaders, createDemoData, createYuketangClient, ddlService,
-  DEFAULT_SLIDE_CDN_ORIGIN, detectPlatform, escapeIcsText, formatAiPrompt, getItemKey, getStatsSummary,
+  DEFAULT_SLIDE_CDN_ORIGIN, detectPlatform, escapeIcsText, getItemKey, getStatsSummary,
   isAllowedSlideCdnOrigin, isYuketangHost, normalizeCourses, normalizeHomework, parseCookies,
   parseImportedJson, parseSafeHttpsUrl, parseTimestamp, runRateLimitedQueue,
 } from '../src/core';
@@ -123,7 +123,7 @@ describe('normalization', () => {
   });
 });
 
-describe('calendar and prompt', () => {
+describe('calendar', () => {
   it('writes CRLF, valid UTF-8 folds, stable UID, UTC times and deadline-relative alarms', () => {
     const ics = buildIcsContent([item, item], { now });
     expect(ics.endsWith('\r\n')).toBe(true);
@@ -139,19 +139,8 @@ describe('calendar and prompt', () => {
     expect(buildIcsContent([item], { now, reminders: [{ id: 'x', label: 'x', enabled: true, trigger: '-P0D\r\nATTACK' }] })).not.toContain('VALARM');
   });
 
-  it('escapes text fields and includes all prompt presets and optional schedule', () => {
+  it('escapes ICS text fields safely', () => {
     expect(escapeIcsText('a,b;c\\d\r\ne')).toBe('a\\,b\\;c\\\\d\\ne');
-    expect(formatAiPrompt([item], { now })).toContain('Markdown 答题框架');
-    expect(formatAiPrompt([item], { now, preset: 'emergency-48h' })).toContain('48 小时');
-    expect(formatAiPrompt([item], { now, preset: 'concise-checklist' })).toContain('待办清单');
-    const custom = formatAiPrompt([{ ...item, title: 'A|B\nC' }], {
-      now, timeZone: 'Asia/Shanghai', preset: 'custom', customTemplate: '{{now}}\n{{tasks}}\n{{freeTimeNotes}}',
-      freeTimeNotes: '周五 18:00',
-    });
-    expect(custom).toContain('Asia/Shanghai');
-    expect(custom).toContain('A\\|B C');
-    expect(custom).toContain('周五 18:00');
-    expect(custom.match(/\| 课程 \|/g)).toHaveLength(1);
   });
 });
 
@@ -165,7 +154,8 @@ describe('storage and service', () => {
       }),
     };
     vi.stubGlobal('chrome', { storage: { local: area } });
-    expect(await ddlService.getSettings()).toMatchObject({ cacheTtlMinutes: 15, promptPreset: 'weekly-plan' });
+    entries.set('ykt-ddl-settings', { cacheTtlMinutes: 15, promptPreset: 'weekly-plan', customPromptTemplate: 'legacy' });
+    expect(await ddlService.getSettings()).toMatchObject({ cacheTtlMinutes: 15, theme: 'system' });
     await Promise.all([ddlService.updateSettings({ showSubmitted: true }), ddlService.updateSettings({ theme: 'dark' })]);
     expect(await ddlService.getSettings()).toMatchObject({ showSubmitted: true, theme: 'dark' });
     expect(area.set).toHaveBeenCalledTimes(2);
@@ -241,11 +231,8 @@ describe('storage and service', () => {
     expect(normalized[0]).toMatchObject({ id: 'dsp6', deadline: null, status: 'pending', type: 'exam' });
     expect(getStatsSummary(normalized, now)).toMatchObject({ pending: 1, tbd: 1, expired: 0, urgent: 0 });
 
-    // ICS safely skips no-deadline items; AI Prompt keeps them with clear guidance
+    // ICS safely skips no-deadline items
     expect(buildIcsContent(normalized, { now })).not.toContain('BEGIN:VEVENT');
-    const prompt = formatAiPrompt(normalized, { now });
-    expect(prompt).toContain('暂未设置');
-    expect(prompt).toContain('截止待定');
 
     // User sets a personal target deadline -> participates in ICS and countdown
     const targetTs = now + 48 * 3_600_000;

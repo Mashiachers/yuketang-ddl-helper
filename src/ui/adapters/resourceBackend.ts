@@ -18,7 +18,6 @@ import {
   createResourceService,
   discoverCourseResources,
   exportAsZip,
-  isActiveFileExtension,
   loadResourceIndex,
   recordDownloadOutcome,
   sanitizeFilename,
@@ -62,21 +61,6 @@ function getSameOriginCookie(origin: string): string {
 function isDownloadableMaterial(material: CourseMaterial): boolean {
   if (material.downloadStatus === 'unavailable' || material.type === 'video_meta') return false;
   return Boolean(material.downloadUrl || (material.slideImages && material.slideImages.length > 0));
-}
-
-function isNotebookLmEligible(material: CourseMaterial, mergeSlideImagesToPdf: boolean): boolean {
-  if (material.type === 'image_slides' || Boolean(material.slideImages?.length)) {
-    return mergeSlideImagesToPdf;
-  }
-  const name = material.filename ?? material.title;
-  if (isActiveFileExtension(name)) return false;
-  const ext = name.split('.').pop()?.toLowerCase() ?? '';
-  if (['pdf', 'md', 'txt', 'docx'].includes(ext)) return true;
-  if (!ext || !name.includes('.')) {
-    const mime = material.mimeType?.split(';', 1)[0].trim().toLowerCase() ?? '';
-    return /^(?:application\/pdf|text\/(?:markdown|plain)|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/.test(mime);
-  }
-  return false;
 }
 
 interface SyncContextHolder {
@@ -261,11 +245,8 @@ export function createBrowserResourceBackend(): ResourceCenterBackend {
       );
 
       let downloadedItems: DownloadItemResult[] = [];
-      if (req.mode === 'knowledge-base' || req.mode === 'notebooklm') {
-        const downloadableTargets = selectedMaterials.filter(m =>
-          isDownloadableMaterial(m) &&
-          (req.mode !== 'notebooklm' || isNotebookLmEligible(m, req.mergeSlideImagesToPdf)),
-        );
+      if (req.mode === 'knowledge-base') {
+        const downloadableTargets = selectedMaterials.filter(isDownloadableMaterial);
         if (downloadableTargets.length > 0) {
           const downloader = makeDownloadService(origin, req.useDemoMode);
           const batch = await downloader.downloadBatch(downloadableTargets, {

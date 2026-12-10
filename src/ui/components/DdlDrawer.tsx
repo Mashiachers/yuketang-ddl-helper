@@ -2,25 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDateTime, getItemKey, getUrgencyLevel } from '../../core';
 import type { HomeworkItem } from '../../types';
 import type { DdlAppController } from '../hooks/useDdlApp';
-import { EXPORT_MODE_OPTIONS, useResourceCenter } from '../hooks/useResourceCenter';
-import { estimateTokens, formatRelativeTime } from '../utils/format';
-import { AiWorkflowPanel, type AiWorkflowSubTab } from './AiWorkflowPanel';
+import { useResourceCenter } from '../hooks/useResourceCenter';
+import { formatRelativeTime } from '../utils/format';
 import {
   AlertTriangleIcon,
   CalendarIcon,
-  CheckIcon,
   CloseIcon,
-  CopyIcon,
   DownloadIcon,
   FolderIcon,
   LayersIcon,
   MoonIcon,
-  PackageIcon,
   RefreshIcon,
   SearchIcon,
   SettingsIcon,
-  SparklesIcon,
-  StopCircleIcon,
   SunIcon,
 } from './Icons';
 import { ResourceCenterPanel } from './ResourceCenterPanel';
@@ -50,7 +44,6 @@ const PAGE_SIZE = 40;
 export function DdlDrawer({ app }: { app: DdlAppController }) {
   const [batchMode, setBatchMode] = useState(false);
   const rc = useResourceCenter(app);
-  const [aiSubTab, setAiSubTab] = useState<AiWorkflowSubTab>('export');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
@@ -122,8 +115,6 @@ export function DdlDrawer({ app }: { app: DdlAppController }) {
 
   const selectedCount = app.selectedItems.length;
   const actionCount = selectedCount || app.filteredItems.length;
-  const promptChars = app.promptPreviewText.length;
-  const promptTokens = useMemo(() => estimateTokens(app.promptPreviewText), [app.promptPreviewText]);
   const deadlineChangeMap = useMemo(
     () => new Map(app.deadlineChanges.map(change => [change.key, change])),
     [app.deadlineChanges],
@@ -137,25 +128,16 @@ export function DdlDrawer({ app }: { app: DdlAppController }) {
     app.filterTab !== 'all' &&
     otherItemsCount > 0;
 
-  const isHeaderRefreshing =
-    app.view === 'resources'
-      ? rc.loading
-      : app.view === 'prompt'
-        ? app.loading || rc.loading
-        : app.loading;
+  const isHeaderRefreshing = app.view === 'resources' ? rc.loading : app.loading;
 
   const handleHeaderRefresh = () => {
     if (app.view === 'resources') {
       void rc.refreshResources(true);
-    } else if (app.view === 'prompt') {
-      void Promise.all([app.syncNow({ force: true }), rc.refreshResources(true)]);
     } else {
       void app.syncNow({ force: true });
     }
   };
 
-  const activeExportModeMeta =
-    EXPORT_MODE_OPTIONS.find(m => m.id === rc.exportMode) ?? EXPORT_MODE_OPTIONS[0];
   const resourceNewCount = rc.stats.newCount + rc.stats.updatedCount;
 
   return (
@@ -253,13 +235,6 @@ export function DdlDrawer({ app }: { app: DdlAppController }) {
                 {resourceNewCount > 99 ? '99+' : resourceNewCount}
               </span>
             )}
-          </button>
-          <button
-            type="button"
-            className={`ykt-tab${app.view === 'prompt' ? ' active' : ''}`}
-            onClick={() => app.setView('prompt')}
-          >
-            <SparklesIcon size={14} /> AI 工作流
           </button>
           <button
             type="button"
@@ -510,9 +485,6 @@ export function DdlDrawer({ app }: { app: DdlAppController }) {
           )}
 
           {app.view === 'resources' && <ResourceCenterPanel app={app} rc={rc} />}
-          {app.view === 'prompt' && (
-            <AiWorkflowPanel app={app} rc={rc} subTab={aiSubTab} onSubTabChange={setAiSubTab} />
-          )}
           {app.view === 'settings' && <SettingsPanel app={app} rc={rc} />}
         </div>
 
@@ -539,87 +511,13 @@ export function DdlDrawer({ app }: { app: DdlAppController }) {
               </div>
             </div>
 
-            <div className="ykt-footer-buttons">
-              <button
-                type="button"
-                className="ykt-btn ykt-btn-secondary"
-                disabled={actionCount === 0}
-                onClick={() => void app.exportSelectedIcs()}
-              >
-                <DownloadIcon size={14} /> 导出日历 .ics
-              </button>
-              <button
-                type="button"
-                className={`ykt-btn ykt-btn-primary${app.copiedPrompt ? ' copied' : ''}`}
-                disabled={actionCount === 0}
-                onClick={() => void app.copySelectedPrompt()}
-              >
-                {app.copiedPrompt ? (
-                  <>
-                    <CheckIcon size={15} /> 已复制
-                  </>
-                ) : (
-                  <>
-                    <SparklesIcon size={14} /> 一键打包给 AI
-                  </>
-                )}
-              </button>
-            </div>
-          </footer>
-        )}
-
-        {app.view === 'prompt' && aiSubTab === 'export' && (
-          <footer className="ykt-footer">
-            <div className="ykt-footer-meta tabular">
-              <span>已选 {rc.exportCourseIds.length} 门课</span>
-              <span>
-                {activeExportModeMeta.name} ({activeExportModeMeta.extension})
-              </span>
-            </div>
-            {rc.busyMode === 'export' ? (
-              <button
-                type="button"
-                className="ykt-btn ykt-btn-secondary ykt-btn-full"
-                onClick={rc.cancelActiveTask}
-              >
-                <StopCircleIcon size={14} /> 取消导出
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="ykt-btn ykt-btn-primary ykt-btn-full"
-                disabled={rc.busyMode !== null || rc.exportCourseIds.length === 0 || !rc.discovery}
-                onClick={() => void rc.exportBundle()}
-              >
-                <PackageIcon size={14} /> 一键导出{activeExportModeMeta.name}
-              </button>
-            )}
-          </footer>
-        )}
-
-        {app.view === 'prompt' && aiSubTab === 'prompt' && (
-          <footer className="ykt-footer">
-            <div className="ykt-footer-meta tabular">
-              <span>已包含 {actionCount} 项任务</span>
-              <span>
-                {promptChars} 字 · 约 {promptTokens} tokens
-              </span>
-            </div>
             <button
               type="button"
-              className={`ykt-btn ykt-btn-primary ykt-btn-full${app.copiedPrompt ? ' copied' : ''}`}
+              className="ykt-btn ykt-btn-primary ykt-btn-full"
               disabled={actionCount === 0}
-              onClick={() => void app.copySelectedPrompt()}
+              onClick={() => void app.exportSelectedIcs()}
             >
-              {app.copiedPrompt ? (
-                <>
-                  <CheckIcon size={15} /> 已复制到剪贴板
-                </>
-              ) : (
-                <>
-                  <CopyIcon size={14} /> 复制 Prompt 给 AI
-                </>
-              )}
+              <DownloadIcon size={14} /> 导出日历 .ics
             </button>
           </footer>
         )}

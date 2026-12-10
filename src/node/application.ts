@@ -196,7 +196,7 @@ export function createApplication(options: ApplicationOptions) {
   const bridge = typeof options.bridge === 'object' ? options.bridge : undefined;
   const { origin, sourcePlatform, resource, download, loadIndex, saveIndex, syncBridgeCourses } =
     createNodeServices({ ...options, bridge });
-  const lazyBridgeSync = !options.demo && !!bridge?.discoverResources;
+  const lazyBridgeSync = !options.demo && (!bridge || !!bridge.discoverResources);
   let coursesLoaded = false;
   let fullSynced = false;
   const hydratedCourses = new Set<string>();
@@ -378,7 +378,7 @@ export function createApplication(options: ApplicationOptions) {
           resource.listMaterials(course.id, signal), resource.listAssignments(course.id, signal),
           resource.listExams(course.id, signal), resource.listAnnouncements(course.id, signal),
         ]);
-        const includeFiles = args.includeFiles && (mode === 'knowledge-base' || mode === 'notebooklm');
+        const includeFiles = args.includeFiles && mode === 'knowledge-base';
         const downloadedItems = includeFiles
           ? (await download.downloadBatch(materials, { signal, mergeSlideImagesToPdf: true, skipAlreadyDownloaded: false })).items
           : undefined;

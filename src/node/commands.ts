@@ -2,7 +2,7 @@ const id = { type: 'string', minLength: 1, maxLength: 256 };
 const refresh = { type: 'boolean' };
 const query = { type: 'string', minLength: 1, maxLength: 128 };
 const limit = { type: 'integer', minimum: 1, maximum: 500 };
-export const exportModes = ['knowledge-base', 'notebooklm', 'ai-context', 'json-only', 'markdown-only'] as const;
+export const exportModes = ['knowledge-base', 'json-only', 'markdown-only'] as const;
 
 function tool(description: string, properties: Record<string, object> = {}, required?: string[]) {
   return { description, inputSchema: { type: 'object' as const, properties, required, additionalProperties: false as const } };

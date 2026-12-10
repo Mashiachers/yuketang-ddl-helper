@@ -162,11 +162,11 @@ export interface CourseResourceIndex {
   records: Record<string, DownloadRecord>;
 }
 
-export type ExportMode = 'knowledge-base' | 'notebooklm' | 'ai-context' | 'json-only' | 'markdown-only';
+export type ExportMode = 'knowledge-base' | 'json-only' | 'markdown-only';
 
 export interface ExportedFileEntry {
   relativePath: string;
-  kind: 'manifest' | 'readme' | 'json' | 'markdown' | 'ics' | 'material' | 'prompt';
+  kind: 'manifest' | 'readme' | 'json' | 'markdown' | 'ics' | 'material';
   courseId?: string;
   resourceKey?: string;
   mimeType: string;

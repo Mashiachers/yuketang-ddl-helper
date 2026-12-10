@@ -58,11 +58,11 @@ describe('Node CLI argument handling', () => {
     const io = terminal();
     run.mockResolvedValue({ saved: true });
     expect(await runCli([
-      'export-course', '--course-id', 'C1', '--mode', 'notebooklm',
+      'export-course', '--course-id', 'C1', '--mode', 'knowledge-base',
       '--include-files', '--output-dir', 'local output',
     ], io)).toBe(0);
     expect(createApplication).toHaveBeenCalledWith({ stateDir: 'state', outputDir: 'local output', demo: false });
-    expect(run).toHaveBeenCalledWith('export_course', { courseId: 'C1', mode: 'notebooklm', includeFiles: true }, undefined);
+    expect(run).toHaveBeenCalledWith('export_course', { courseId: 'C1', mode: 'knowledge-base', includeFiles: true }, undefined);
   });
 
   it.each([

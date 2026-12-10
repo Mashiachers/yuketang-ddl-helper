@@ -1,14 +1,8 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { formatDateTime } from '../../core';
 import type { DdlAppController } from '../hooks/useDdlApp';
 import type { ResourceCenterController } from '../hooks/useResourceCenter';
 import { ChevronDownIcon, FlaskIcon, HelpCircleIcon, RefreshIcon, UploadIcon } from './Icons';
-
-const PLACEHOLDERS = [
-  { token: '{{now}}', label: '当前时间' },
-  { token: '{{tasks}}', label: '作业表格' },
-  { token: '{{freeTimeNotes}}', label: '空闲时段' },
-] as const;
 
 export function SettingsPanel({
   app,
@@ -19,30 +13,10 @@ export function SettingsPanel({
 }) {
   const [rawJson, setRawJson] = useState('');
   const [importing, setImporting] = useState(false);
-  const templateRef = useRef<HTMLTextAreaElement | null>(null);
 
   const toggleReminder = (id: string) => {
     const next = app.settings.reminders.map(r => (r.id === id ? { ...r, enabled: !r.enabled } : r));
     void app.updateSettings({ reminders: next });
-  };
-
-  const insertPlaceholderAtCursor = (token: string) => {
-    const el = templateRef.current;
-    const current = app.settings.customPromptTemplate;
-    if (el) {
-      const start = el.selectionStart ?? current.length;
-      const end = el.selectionEnd ?? current.length;
-      const next = current.slice(0, start) + token + current.slice(end);
-      void app.updateSettings({ customPromptTemplate: next, promptPreset: 'custom' });
-      requestAnimationFrame(() => {
-        el.focus();
-        const pos = start + token.length;
-        el.setSelectionRange(pos, pos);
-      });
-    } else {
-      const next = current ? `${current}\n${token}` : token;
-      void app.updateSettings({ customPromptTemplate: next, promptPreset: 'custom' });
-    }
   };
 
   const handleImport = async () => {
@@ -208,37 +182,6 @@ export function SettingsPanel({
             />
           </div>
         ))}
-      </section>
-
-      <section className="ykt-section">
-        <div className="ykt-section-title">
-          <label htmlFor="ykt-custom-prompt">自定义 AI Prompt 模板</label>
-        </div>
-        <div className="ykt-section-desc">
-          点击下方变量标签即可插入到光标处，留空则使用默认规划模板。
-        </div>
-        <div className="ykt-insert-chips">
-          {PLACEHOLDERS.map(item => (
-            <button
-              key={item.token}
-              type="button"
-              className="ykt-insert-chip"
-              title={`在光标处插入 ${item.label}（${item.token}）`}
-              onClick={() => insertPlaceholderAtCursor(item.token)}
-            >
-              + {item.label} ({item.token})
-            </button>
-          ))}
-        </div>
-        <textarea
-          ref={templateRef}
-          id="ykt-custom-prompt"
-          className="ykt-textarea"
-          rows={4}
-          placeholder="例如：请根据以下待办安排本周学习计划：\n{{tasks}}\n我的空闲时间：{{freeTimeNotes}}"
-          value={app.settings.customPromptTemplate}
-          onChange={e => void app.updateSettings({ customPromptTemplate: e.target.value })}
-        />
       </section>
 
       <section className="ykt-section">

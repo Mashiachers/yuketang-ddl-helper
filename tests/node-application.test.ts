@@ -40,6 +40,8 @@ it('runs the nine offline commands and includes previously downloaded files in e
       since, newMaterials: expect.any(Array), updatedMaterials: expect.any(Array),
     });
     expect(await app.run('export_course', { courseId, outputDir: 'bad' }).catch(formatPublicError)).toBe('invalid-arguments');
+    expect(await app.run('export_course', { courseId, mode: 'notebooklm' }).catch(formatPublicError)).toBe('invalid-arguments');
+    expect(await app.run('export_course', { courseId, mode: 'ai-context' }).catch(formatPublicError)).toBe('invalid-arguments');
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

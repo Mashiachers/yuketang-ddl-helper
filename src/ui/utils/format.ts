@@ -11,26 +11,27 @@ export function formatRelativeTime(timestamp: number, now = Date.now()): string 
   return `${days} 天前更新`;
 }
 
-/**
- * Rough token estimator for mixed CJK + Latin Markdown text.
- */
-export function estimateTokens(text: string): number {
-  if (!text) return 0;
-  let cjk = 0;
-  let other = 0;
-  for (const ch of text) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (
-      (code >= 0x4e00 && code <= 0x9fff) ||
-      (code >= 0x3000 && code <= 0x303f) ||
-      (code >= 0xff00 && code <= 0xffef)
-    ) {
-      cjk++;
-    } else {
-      other++;
-    }
+export async function copyTextToClipboard(text: string): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
   }
-  return Math.max(1, Math.round(cjk * 0.75 + other * 0.28));
+  if (typeof document !== 'undefined') {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    try {
+      const ok = document.execCommand('copy');
+      if (!ok) throw new Error('Clipboard copy failed');
+    } finally {
+      document.body.removeChild(textarea);
+    }
+    return;
+  }
+  throw new Error('Clipboard API is unavailable');
 }
 
 export function useDebouncedValue<T>(value: T, delayMs = 180): T {

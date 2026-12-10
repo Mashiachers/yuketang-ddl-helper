@@ -6,10 +6,37 @@ import { createBridgeServer } from './bridgeServer';
 import { formatPairingCode, loadOrCreateBridgePairingState, resetBridgePairingState } from './bridgeStore';
 import { readConfig } from './config';
 import { createMcpServer } from './mcpServer';
+import { runQrLogin } from './qrLogin';
+import { clearSession, loadSession } from './sessionStore';
 
 async function main(): Promise<void> {
   const config = readConfig(process.env);
   const args = process.argv.slice(2);
+  if (args.includes('--login')) {
+    if (args.length !== 1) throw new Error('Expected a single --login command');
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    process.once('SIGINT', abort);
+    process.once('SIGTERM', abort);
+    try {
+      await runQrLogin({
+        origin: config.origin,
+        stateDir: config.stateDir,
+        profile: config.profile,
+        signal: controller.signal,
+      });
+    } finally {
+      process.off('SIGINT', abort);
+      process.off('SIGTERM', abort);
+    }
+    return;
+  }
+  if (args.includes('--logout')) {
+    if (args.length !== 1) throw new Error('Expected a single --logout command');
+    const removed = await clearSession(config.stateDir, config.profile ?? 'default');
+    process.stdout.write(removed ? '已清除本机保存的雨课堂登录会话。\n' : '本机未保存雨课堂登录会话。\n');
+    return;
+  }
   if (args.includes('--pair') || args.includes('--reset-pair')) {
     if (args.length !== 1) throw new Error('Expected a single pairing command');
     const getPairingState = args[0] === '--pair' ? loadOrCreateBridgePairingState : resetBridgePairingState;
@@ -18,11 +45,26 @@ async function main(): Promise<void> {
     return;
   }
 
+  let effectiveCookie = config.cookie;
+  let effectiveOrigin = config.origin;
+  if (!config.demo && !config.bridge && !effectiveCookie) {
+    const saved = await loadSession(config.stateDir, config.profile ?? 'default', config.origin);
+    if (saved) {
+      effectiveCookie = saved.cookie;
+      effectiveOrigin ??= saved.origin;
+    }
+  }
+
   const bridge = config.bridge && !config.demo
     ? await createBridgeServer({ stateDir: config.stateDir, port: config.bridgePort })
     : undefined;
   try {
-    const server = createMcpServer(createApplication({ ...config, bridge }));
+    const server = createMcpServer(createApplication({
+      ...config,
+      origin: effectiveOrigin,
+      cookie: effectiveCookie,
+      bridge,
+    }));
     const transport = new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: 64 * 1024 });
     let shutdownTask: Promise<void> | undefined;
 
@@ -87,6 +129,7 @@ const startupHints: Partial<Record<string, string>> = {
   'port-in-use': 'another process is using the bridge port; set YUKETANG_BRIDGE_PORT or stop the existing server',
   'permission-denied': 'check permissions on the state directory or configured bridge port',
   'sharp-missing': 'install the sharp dependency to enable slide image conversion',
+  'operation-failed': 'run `yuketang-mcp --login` to sign in via WeChat QR, or set YUKETANG_BRIDGE=1 / YUKETANG_DEMO=1',
 };
 
 main().catch(error => {

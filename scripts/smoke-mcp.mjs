@@ -52,7 +52,7 @@ try {
     capabilities: {},
     clientInfo: { name: 'yuketang-smoke', version: '1.0.0' },
   }, 1);
-  assert.equal(initialized.result.serverInfo.version, '0.3.1-beta');
+  assert.equal(initialized.result.serverInfo.version, '0.5.0');
   send('notifications/initialized');
 
   const listed = await request('tools/list', {}, 2);

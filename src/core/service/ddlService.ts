@@ -4,7 +4,6 @@ import { buildIcsContent, downloadIcsFile, type IcsOptions } from '../ics/builde
 import { createDemoData } from '../mock/demoData';
 import { deduplicateItems, parseImportedJson } from '../normalizer/normalizer';
 import { detectPlatform } from '../platform/detector';
-import { formatAiPrompt, type PromptOptions } from '../prompt/formatter';
 import { runRateLimitedQueue } from '../queue/rateLimitedQueue';
 import * as storage from '../storage/storage';
 import { DAY_MS, getItemKey, getStatsSummary, getUrgencyLevel } from '../utils/time';
@@ -216,16 +215,6 @@ export async function exportIcs(items: readonly HomeworkItem[], options: IcsOpti
   return content;
 }
 
-export async function buildPrompt(items: readonly HomeworkItem[], options: PromptOptions = {}): Promise<string> {
-  const settings = await getSettings();
-  return formatAiPrompt(items, {
-    preset: settings.promptPreset,
-    customTemplate: settings.customPromptTemplate,
-    freeTimeNotes: settings.freeTimeNotes,
-    ...options,
-  });
-}
-
 export function importRawJson(rawJson: unknown, origin = getPagePlatform()?.origin ?? DEFAULT_ORIGIN, now = Date.now()): SyncResult {
   const normalized = getOrigin(origin);
   if (!normalized) throw new Error('无效的雨课堂来源');
@@ -248,6 +237,6 @@ export function updateBadge(items: readonly HomeworkItem[], origin?: string): Pr
 
 export const ddlService = {
   syncTasks, getCachedResult, getSettings, updateSettings, getOverrides, toggleItemComplete,
-  toggleItemIgnore, setCustomDeadline, exportIcs, buildPrompt, importRawJson, getEffectiveStatus, getEffectiveItems,
+  toggleItemIgnore, setCustomDeadline, exportIcs, importRawJson, getEffectiveStatus, getEffectiveItems,
   filterItemsByAge, clearCache: storage.clearCache, updateBadge,
 };

@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { createYuketangClient } from '../core/api/client';
 import {
   detectPlatform, isAllowedSlideCdnOrigin, isYuketangHost, parseSafeHttpsUrl,
 } from '../core/platform/detector';
@@ -204,7 +205,19 @@ export function createNodeServices({
 
   const discoverFn = async (options: NodeSyncOptions): Promise<ResourceDiscoveryResult> => {
     if (demo) return createDemoResourceDiscovery(Date.now(), origin);
-    if (!bridge) return discoverCourseResources(platform, { ...options, cookie, fetchImpl: metadataFetch });
+    if (!bridge) {
+      if (options.coursesOnly) {
+        const listed = await createYuketangClient(platform, { cookie, fetchImpl: metadataFetch }).listCourses(options.signal);
+        const courses = listed.map(({ id, name, classroomId, teacher, term }) => ({
+          id, name, classroomId, teacher, term, sourceOrigin: origin, sourcePlatform,
+        }));
+        return {
+          origin, sourcePlatform, source: 'live', syncedAt: new Date().toISOString(), courses,
+          materials: [], assignments: [], exams: [], announcements: [], diagnostics: [], failedCourses: 0,
+        };
+      }
+      return discoverCourseResources(platform, { ...options, cookie, fetchImpl: metadataFetch });
+    }
     if (bridge.discoverResources && !options.coursesOnly) {
       const result = await bridge.discoverResources(origin, options.courseIds, options.signal);
       if (result.origin !== origin || detectPlatform(result.origin)?.origin !== origin) {

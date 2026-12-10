@@ -2,6 +2,8 @@ import { parseArgs } from 'node:util';
 import { createApplication, formatPublicError } from './application';
 import { type ToolName, toolNames } from './commands';
 import { readConfig } from './config';
+import { runQrLogin } from './qrLogin';
+import { clearSession, loadSession } from './sessionStore';
 
 const options = {
   help: { type: 'boolean', short: 'h' },
@@ -33,7 +35,7 @@ const commands: Record<ToolName, CommandHelp> = {
   get_upcoming_deadlines: { summary: 'List upcoming deadlines.', optional: ['within-hours', 'refresh'] },
   list_course_materials: { summary: 'List course materials.', required: ['course-id'], optional: ['query', 'limit', 'refresh'] },
   download_material: { summary: 'Download an authorized material to the local output directory.', required: ['course-id', 'resource-key'], optional: ['refresh'] },
-  export_course: { summary: 'Export a course as a local ZIP. Use --include-files to fetch authorized files in knowledge-base or notebooklm mode.', required: ['course-id'], optional: ['mode', 'include-files', 'refresh'] },
+  export_course: { summary: 'Export a course as a local ZIP. Use --include-files to fetch authorized files in knowledge-base mode.', required: ['course-id'], optional: ['mode', 'include-files', 'refresh'] },
   get_sync_status: { summary: 'Show status from the local resource index.' },
   get_changes_since: { summary: 'List changes since an ISO timestamp.', required: ['since'], optional: ['refresh'] },
 };
@@ -43,7 +45,7 @@ const optionHelp: Record<CommandOption, string> = {
   'resource-key': '<key>',
   'within-hours': '<hours>',
   since: '<ISO-8601-timestamp>',
-  mode: '<knowledge-base|notebooklm|ai-context|json-only|markdown-only>',
+  mode: '<knowledge-base|json-only|markdown-only>',
   query: '<keyword>',
   limit: '<count>',
   refresh: '',
@@ -72,6 +74,8 @@ function usage(name?: ToolName): string {
     'Usage: yuketang <command> [options]',
     '',
     'Commands',
+    '  login                    Sign in via WeChat QR code and store the session locally (0600).',
+    '  logout                   Remove the locally saved QR login session.',
     ...toolNames.map(name => `  ${cliName(name).padEnd(24)} ${commands[name].summary}`),
     '',
     'Global options',
@@ -107,6 +111,37 @@ export async function runCli(argv: string[], io: CliIo, signal?: AbortSignal): P
   if (positionals.length === 0 && values.help) {
     io.stdout(usage());
     return 0;
+  }
+  if (positionals.length === 1 && (positionals[0] === 'login' || positionals[0] === 'logout')) {
+    if (values.help) {
+      io.stdout(positionals[0] === 'login'
+        ? 'Usage: yuketang login\n\nSign in via WeChat QR code and save the session locally (0600).\n'
+        : 'Usage: yuketang logout\n\nRemove the locally saved QR login session.\n');
+      return 0;
+    }
+    const config = readConfig(io.env);
+    try {
+      if (positionals[0] === 'logout') {
+        const removed = await clearSession(config.stateDir, config.profile ?? 'default');
+        io.stdout(removed ? '已清除本机保存的雨课堂登录会话。\n' : '本机未保存雨课堂登录会话。\n');
+        return 0;
+      }
+      await runQrLogin({
+        origin: config.origin,
+        stateDir: config.stateDir,
+        profile: config.profile,
+        signal,
+        stdout: io.stdout,
+      });
+      return 0;
+    } catch (error) {
+      if (signal?.aborted) {
+        io.stderr('Operation cancelled.\n');
+        return 130;
+      }
+      io.stderr(`${formatPublicError(error)}\n`);
+      return 1;
+    }
   }
   const name = toolNames.find(toolName => cliName(toolName) === positionals[0]);
   if (!name || positionals.length !== 1) return usageError('Specify exactly one supported command.');
@@ -159,9 +194,21 @@ export async function runCli(argv: string[], io: CliIo, signal?: AbortSignal): P
   try {
     signal?.throwIfAborted();
     const config = readConfig(io.env);
+    const demo = values.demo ?? config.demo;
+    let effectiveCookie = config.cookie;
+    let effectiveOrigin = config.origin;
+    if (!demo && !config.bridge && !effectiveCookie) {
+      const saved = await loadSession(config.stateDir, config.profile ?? 'default', config.origin);
+      if (saved) {
+        effectiveCookie = saved.cookie;
+        effectiveOrigin ??= saved.origin;
+      }
+    }
     const app = createApplication({
       ...config,
-      demo: values.demo ?? config.demo,
+      origin: effectiveOrigin,
+      cookie: effectiveCookie,
+      demo,
       outputDir: values['output-dir'] ?? config.outputDir,
     });
     const result = await app.run(name, args, signal);

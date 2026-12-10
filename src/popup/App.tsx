@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   compareByDeadline,
-  copyTextToClipboard,
   createDemoData,
   DEFAULT_SETTINGS,
   ddlService,
@@ -12,7 +11,7 @@ import {
   getUrgencyLevel,
 } from '../core';
 import type { ExtensionBridgeStatus, ExtensionMessage, ExtensionResponse, HomeworkItem, LocalOverrides, SyncResult, UserSettings } from '../types';
-import { CalendarIcon, CheckIcon, DownloadIcon, ExternalLinkIcon, SparklesIcon } from '../ui/components/Icons';
+import { CalendarIcon, CheckIcon, DownloadIcon, ExternalLinkIcon } from '../ui/components/Icons';
 
 const KNOWN_ORIGINS = [
   { label: '雨课堂主站', url: 'https://www.yuketang.cn/v2/web/index' },
@@ -242,14 +241,6 @@ export function PopupApp() {
     setNotice(skipped > 0 ? `已导出 ${exportable.length} 条日历事件（跳过 ${skipped} 条未设截止任务）` : `已导出 ${exportable.length} 条日历事件 (.ics)`);
   };
 
-  const handleCopyPrompt = async () => {
-    const target = topPending.length ? effectiveItems.filter(i => i.status === 'pending') : effectiveItems;
-    if (!target.length) return;
-    const text = await ddlService.buildPrompt(target);
-    await copyTextToClipboard(text);
-    setNotice(`已复制 ${target.length} 条任务的 AI 排期 Prompt`);
-  };
-
   return (
     <div className="popup-shell">
       <header className="popup-header">
@@ -329,19 +320,11 @@ export function PopupApp() {
       <div className="popup-actions">
         <button
           type="button"
-          className="popup-btn"
+          className="popup-btn primary"
           disabled={effectiveItems.length === 0}
           onClick={() => void handleExport()}
         >
           <DownloadIcon size={14} /> 导出日历 .ics
-        </button>
-        <button
-          type="button"
-          className="popup-btn primary"
-          disabled={effectiveItems.length === 0}
-          onClick={() => void handleCopyPrompt()}
-        >
-          <SparklesIcon size={14} /> 复制给 AI
         </button>
       </div>
 

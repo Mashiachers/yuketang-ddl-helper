@@ -1,15 +1,15 @@
-# Yuketang Connector（Node CLI & Cookie-Free MCP Server）
+# Yuketang Connector（Node CLI & Zero-Tab Cookie-Free MCP Server）
 
 独立 Node.js CLI 与 stdio MCP Server（需要 **Node.js >= 22**），与浏览器扩展共享纯 TypeScript 核心层，导出格式统一使用 `schemaVersion: "0.2.0"`。
 
 ## 架构与性能特点
 
-- **免 Cookie 回环桥接**：在 `127.0.0.1` 启动零依赖 RFC 6455 WebSocket 服务，复用 Chrome / Edge 已登录雨课堂会话执行严格只读查询，**Cookie 永不离开浏览器**，扩展 `manifest.json` 零新增权限。
+- **免 Cookie 回环桥接（无需保持雨课堂标签页打开）**：在 `127.0.0.1` 启动零依赖 RFC 6455 WebSocket 服务，复用 Chrome / Edge 已登录雨课堂会话执行严格只读查询；有雨课堂标签页时优先复用页面，**即使关闭所有雨课堂标签页，扩展 Service Worker 也会在后台自动带凭据直连只读查询**。**Cookie 永不离开浏览器**，扩展 `manifest.json` 零新增权限。
 - **按需同步与并发加速**：
   - `list_courses` 秒级返回课程列表，单课资料/作业按需拉取，不扫描历史学期全部课程；
   - 并发读查询与 Singleflight 课程同步去重，搭配基于 `mtime` 失效的内存热索引缓存，避免重复读盘与反序列化；
   - 写索引采用同目录临时文件原子替换与写锁串行化（支持 PID + 超时自动清理陈旧锁）；
-  - 图片幻灯片采用受控并发流水线拉取与转码，多页 PDF 合并更流畅。
+  - 图片幻灯片采用受控并发流水线拉取与转码，单次分配无损合并 PDF。
 - **隐私与注入防护**：工具返回与导出清单剥离原始资源 URL 与上游任意元数据；下载/导出自动归档至配置输出目录下的课程子目录（禁止工具参数指定任意路径）；所有课程文本均标记为不可信外部数据。
 
 ---
@@ -31,7 +31,7 @@ npx -y -p yuketang-connector yuketang --demo list-courses
 也可本地安装后直接使用 `yuketang` 与 `yuketang-mcp` 命令：
 
 ```powershell
-npm install ./yuketang-connector-0.3.1-beta.tgz
+npm install ./yuketang-connector-0.5.0.tgz
 npx yuketang --demo list-courses
 npx yuketang-mcp --pair
 ```
@@ -50,7 +50,7 @@ npm run build:node   # 构建独立 Node 包 -> dist-node/
 node dist-node/cli.mjs --demo list-courses
 node dist-node/cli.mjs --demo list-course-materials --course-id demo-signals --limit 10
 node dist-node/cli.mjs --demo download-material --course-id demo-signals --resource-key demo-signals:image_slides:slide-pages
-node dist-node/cli.mjs --demo export-course --course-id demo-signals --mode notebooklm --include-files
+node dist-node/cli.mjs --demo export-course --course-id demo-signals --mode knowledge-base --include-files
 ```
 
 > `dist-node/` 是独立的 publish-ready 目录（含 `package.json`、`cli.mjs`、`mcp.mjs`、`README.md`、`LICENSE`）。移出仓库后在目录内运行 `npm install --omit=dev` 即可独立运行。CLI 成功时向 stdout 输出 JSON；退出码：`1` 操作错误、`2` 参数错误、`130` SIGINT、`143` SIGTERM。
@@ -59,12 +59,12 @@ node dist-node/cli.mjs --demo export-course --course-id demo-signals --mode note
 
 ## 3 步接入免 Cookie MCP
 
-1. **加载扩展并生成配对码**：在 Chrome/Edge 加载 `dist/`，保持至少一个已登录雨课堂页面打开，在终端执行：
+1. **加载扩展并生成配对码**：在 Chrome/Edge 加载 `dist/`，在浏览器里登录一次雨课堂（配对后即使关掉网页也可继续使用），在终端执行：
    ```powershell
    node dist-node/mcp.mjs --pair
    ```
    终端会输出一次性配对码 `ykt1:<port>:<token>`（保存于 `~/.yuketang-connector/bridge.json`，权限 `0600`）。如需轮换密钥并解绑旧扩展，执行 `node dist-node/mcp.mjs --reset-pair` 后重启 MCP。
-2. **在扩展弹窗配对**：点击工具栏扩展图标，在「本机 AI 桥接（免 Cookie）」粘贴配对码并点击「连接本机 AI」。首次配对后自动持久化，后续自动重连。
+2. **在扩展弹窗配对**：点击工具栏扩展图标，在底部「本机 MCP 桥接」粘贴配对码并点击「配对」。首次配对后自动持久化，后续自动重连。
 3. **配置 MCP 客户端（stdio）**：
 
 ```json
@@ -99,7 +99,7 @@ node dist-node/cli.mjs --demo export-course --course-id demo-signals --mode note
 | `get_sync_status` | `readOnlyHint: true` | 读取本地索引摘要（不触发网络请求，可用于探活） |
 | `get_changes_since` | `readOnlyHint: true` | 按 ISO 8601 时间戳返回新增/更新资料与未到期任务 |
 | `download_material` | `readOnlyHint: false` | 按 `courseId` + `resourceKey` 下载资料或合并图片课件为 PDF |
-| `export_course` | `readOnlyHint: false` | 生成课程 ZIP（5 种模式；仅 `knowledge-base` / `notebooklm` 且 `includeFiles: true` 时下载附件） |
+| `export_course` | `readOnlyHint: false` | 生成课程导出包（3 种模式：`knowledge-base` / `json-only` / `markdown-only`；仅 `knowledge-base` 且 `includeFiles: true` 时下载附件） |
 
 ---
 
@@ -119,7 +119,7 @@ node dist-node/cli.mjs --demo export-course --course-id demo-signals --mode note
 ## 公共错误码
 
 - `bridge-offline`：扩展尚未连上本机 MCP 桥接服务。
-- `yuketang-tab-not-open`：浏览器未打开匹配源站的已登录雨课堂页面。
+- `yuketang-tab-not-open`：请求未指定站点 `origin` 且浏览器未打开已登录雨课堂页面；打开任意雨课堂页面或配置 `YUKETANG_ORIGIN` 即可自动后台直连。
 - `bridge-auth-failed`：配对码失效或扩展 ID 不匹配，重新 `--pair` 即可。
 - `unauthorized`：雨课堂会话过期（或收到登录跳转），在浏览器重新登录。
 - `port-in-use`：桥接端口被占用，可通过 `YUKETANG_BRIDGE_PORT` 更换端口。

@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   compareByDeadline,
-  copyTextToClipboard,
   DEFAULT_SETTINGS,
   ddlService,
   detectPlatform,
-  formatAiPrompt,
   getItemKey,
   getStatsSummary,
   getUrgencyLevel,
@@ -16,16 +14,15 @@ import type {
   HomeworkItem,
   LocalOverrides,
   PlatformInfo,
-  PromptPresetId,
   SyncProgress,
   SyncResult,
   UserSettings,
 } from '../../types';
-import { useDebouncedValue } from '../utils/format';
+import { copyTextToClipboard, useDebouncedValue } from '../utils/format';
 
 export type FilterTab = 'pending' | 'urgent' | 'all' | 'submitted' | 'overdue';
 export type GroupByMode = 'urgency' | 'course';
-export type DrawerView = 'board' | 'resources' | 'prompt' | 'settings';
+export type DrawerView = 'board' | 'resources' | 'settings';
 
 export interface ToastMessage {
   id: number;
@@ -71,7 +68,6 @@ export function useDdlApp(options: UseDdlAppOptions = {}) {
   const [groupBy, setGroupBy] = useState<GroupByMode>('urgency');
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [systemDark, setSystemDark] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -80,7 +76,6 @@ export function useDdlApp(options: UseDdlAppOptions = {}) {
 
   const abortRef = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const copyTimerRef = useRef<number | null>(null);
   const initializedRef = useRef(false);
 
   const platform = useMemo<PlatformInfo>(() => {
@@ -417,42 +412,6 @@ export function useDdlApp(options: UseDdlAppOptions = {}) {
     }
   }, [selectedItems, filteredItems, settings.reminders, showToast]);
 
-  const promptPreviewText = useMemo(() => {
-    const target = selectedItems.length ? selectedItems : filteredItems;
-    return formatAiPrompt(target, {
-      preset: settings.promptPreset,
-      customTemplate: settings.customPromptTemplate,
-      freeTimeNotes: settings.freeTimeNotes,
-      now,
-    });
-  }, [selectedItems, filteredItems, settings.promptPreset, settings.customPromptTemplate, settings.freeTimeNotes, now]);
-
-  const copySelectedPrompt = useCallback(
-    async (presetOverride?: PromptPresetId) => {
-      const target = selectedItems.length ? selectedItems : filteredItems;
-      if (!target.length) {
-        showToast('当前没有可打包的任务', { tone: 'error' });
-        return;
-      }
-      try {
-        const text = formatAiPrompt(target, {
-          preset: presetOverride ?? settings.promptPreset,
-          customTemplate: settings.customPromptTemplate,
-          freeTimeNotes: settings.freeTimeNotes,
-          now,
-        });
-        await copyTextToClipboard(text);
-        if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-        setCopiedPrompt(true);
-        copyTimerRef.current = window.setTimeout(() => setCopiedPrompt(false), 2000);
-        showToast(`已复制 ${target.length} 条任务的 AI 规划 Prompt`);
-      } catch (err) {
-        showToast((err as Error)?.message || '复制失败，请检查剪贴板权限', { tone: 'error' });
-      }
-    },
-    [selectedItems, filteredItems, settings, now, showToast],
-  );
-
   const importJson = useCallback(
     async (rawText: string) => {
       try {
@@ -563,8 +522,6 @@ export function useDdlApp(options: UseDdlAppOptions = {}) {
     setGroupBy,
     toast,
     dismissToast,
-    copiedPrompt,
-    promptPreviewText,
     syncNow,
     toggleDemoMode,
     toggleSelect,
@@ -575,7 +532,6 @@ export function useDdlApp(options: UseDdlAppOptions = {}) {
     toggleIgnore,
     clearIgnored,
     exportSelectedIcs,
-    copySelectedPrompt,
     copyStatusHintSample,
     importJson,
     cycleTheme,

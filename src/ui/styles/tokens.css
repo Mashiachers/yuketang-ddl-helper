@@ -1,0 +1,229 @@
+:host {
+  all: initial;
+  --font-serif: "Georgia", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STZhongsong", serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+  font-family: var(--font-sans);
+  font-feature-settings: "pnum" on, "lnum" on, "liga" on;
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.ykt-root {
+  /* Authentic Anthropic / Claude Editorial Light Palette */
+  --bg-canvas: #faf9f5;
+  --bg-surface: #faf9f5;
+  --bg-surface-glass: #faf9f5;
+  --bg-subtle: #f5f4ed;
+  --bg-recessed: #f0eee6;
+  --bg-elevated: #ffffff;
+  --bg-hover: #e8e6dc;
+  --bg-selected-soft: rgba(217, 119, 87, 0.08);
+
+  --border-subtle: #e8e6dc;
+  --border-card: #dedcd1;
+  --border-strong: #d1cfc5;
+  --border-primary: #b0aea5;
+  --selected-border: rgba(217, 119, 87, 0.45);
+
+  /* Warm Charcoal Ink Hierarchy */
+  --text-primary: #141413;
+  --text-secondary: #5e5d59;
+  --text-muted: #73726c;
+
+  /* Anthropic Primary CTA (Warm Charcoal) & Clay Brand Accent */
+  --cta-bg: #141413;
+  --cta-hover: #30302e;
+  --cta-ink: #faf9f5;
+
+  --accent: #d97757;
+  --accent-hover: #c6613f;
+  --accent-grad: #d97757;
+  --accent-soft: rgba(217, 119, 87, 0.11);
+  --accent-text: #c6613f;
+  --focus-color: #c46849;
+
+  /* Earth-Toned Editorial Semantics */
+  --critical: #bf4d43;
+  --critical-soft: rgba(191, 77, 67, 0.09);
+  --critical-border: rgba(191, 77, 67, 0.28);
+
+  --warning: #9a5b13;
+  --warning-bar: #c97a2b;
+  --warning-soft: rgba(201, 122, 43, 0.1);
+  --warning-border: rgba(201, 122, 43, 0.3);
+
+  --normal-bar: #b0aea5;
+
+  --tbd: #6b5b95;
+  --tbd-bar: #827dbd;
+  --tbd-soft: rgba(130, 125, 189, 0.11);
+
+  --success: #2f6f5b;
+  --success-bar: #629987;
+  --success-soft: rgba(98, 153, 135, 0.12);
+  --success-border: rgba(98, 153, 135, 0.32);
+
+  --overdue: #a83c42;
+  --overdue-soft: rgba(168, 60, 66, 0.09);
+  --overdue-border: rgba(168, 60, 66, 0.28);
+
+  /* Switch Track */
+  --switch-off: #d1cfc5;
+  --switch-off-border: #c2c0b6;
+
+  /* Radii & Ambient Shadows */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 9999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+
+  --shadow-card: none;
+  --shadow-card-hover: none;
+  --shadow-btn-primary: none;
+  --shadow-dock: 0 4px 20px rgba(20, 20, 19, 0.08), 0 0 0 1px #dedcd1;
+  --shadow-drawer: -8px 0 32px rgba(20, 20, 19, 0.08), -1px 0 0 #e8e6dc;
+  --backdrop: rgba(20, 20, 19, 0.18);
+
+  --focus-ring: 0 0 0 2px var(--bg-surface), 0 0 0 3.5px var(--focus-color);
+
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.ykt-root[data-theme='dark'] {
+  color-scheme: dark;
+  /* Authentic Anthropic / Claude Editorial Dark Palette */
+  --bg-canvas: #141413;
+  --bg-surface: #141413;
+  --bg-surface-glass: #141413;
+  --bg-subtle: #1a1918;
+  --bg-recessed: #262624;
+  --bg-elevated: #1a1918;
+  --bg-hover: #262624;
+  --bg-selected-soft: rgba(217, 119, 87, 0.13);
+
+  --border-subtle: #262624;
+  --border-card: #30302e;
+  --border-strong: #3d3d3a;
+  --border-primary: #5e5d59;
+  --selected-border: rgba(217, 119, 87, 0.5);
+
+  --text-primary: #faf9f5;
+  --text-secondary: #b0aea5;
+  --text-muted: #87867f;
+
+  --cta-bg: #faf9f5;
+  --cta-hover: #e8e6dc;
+  --cta-ink: #141413;
+
+  --accent: #d97757;
+  --accent-hover: #c6613f;
+  --accent-grad: #d97757;
+  --accent-soft: rgba(217, 119, 87, 0.15);
+  --accent-text: #e28c6e;
+  --focus-color: #c46849;
+
+  --critical: #e57a70;
+  --critical-soft: rgba(229, 122, 112, 0.14);
+  --critical-border: rgba(229, 122, 112, 0.34);
+
+  --warning: #e5b567;
+  --warning-bar: #d9a04e;
+  --warning-soft: rgba(229, 181, 103, 0.14);
+  --warning-border: rgba(229, 181, 103, 0.34);
+
+  --normal-bar: #73726c;
+
+  --tbd: #b7addb;
+  --tbd-bar: #9c92c7;
+  --tbd-soft: rgba(156, 146, 199, 0.15);
+
+  --success: #79b8a3;
+  --success-bar: #629987;
+  --success-soft: rgba(98, 153, 135, 0.16);
+  --success-border: rgba(98, 153, 135, 0.34);
+
+  --overdue: #e88a90;
+  --overdue-soft: rgba(232, 138, 144, 0.14);
+  --overdue-border: rgba(232, 138, 144, 0.34);
+
+  --switch-off: #3d3d3a;
+  --switch-off-border: #5e5d59;
+
+  --shadow-card: none;
+  --shadow-card-hover: none;
+  --shadow-btn-primary: none;
+  --shadow-dock: 0 8px 28px rgba(0, 0, 0, 0.42), 0 0 0 1px #30302e;
+  --shadow-drawer: -12px 0 36px rgba(0, 0, 0, 0.45), -1px 0 0 #262624;
+  --backdrop: rgba(10, 10, 9, 0.48);
+}
+
+.ykt-root *,
+.ykt-root *::before,
+.ykt-root *::after {
+  box-sizing: border-box;
+}
+
+/* Zero-specificity resets so component classes always win cleanly */
+:where(.ykt-root button, .ykt-root input, .ykt-root select, .ykt-root textarea) {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+:where(.ykt-root button) {
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+}
+
+:where(.ykt-root button:disabled) {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+:where(
+  .ykt-root button:focus-visible,
+  .ykt-root a:focus-visible,
+  .ykt-root input:focus-visible,
+  .ykt-root select:focus-visible,
+  .ykt-root textarea:focus-visible,
+  .ykt-root [tabindex]:focus-visible
+) {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle Thin Scrollbar */
+.ykt-body {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.ykt-body::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ykt-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ykt-body::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius-pill);
+}
