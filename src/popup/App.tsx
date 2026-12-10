@@ -78,7 +78,7 @@ function BridgePanel() {
   const showForm = bridge && (!bridge.paired || rePairing);
   const statusText = bridge?.connected ? '已连接' : authFailed ? '配对失效' : waiting ? '等待连接' : '未配对';
   const badgeStyle = bridge?.connected ? 'connected' : authFailed ? 'error' : waiting ? 'waiting' : '';
-  const tabMissing = Boolean(bridge && (bridge.activeTabs === 0 || bridge.lastError === 'yuketang-tab-not-open'));
+  const tabMissing = Boolean(bridge && bridge.lastError === 'yuketang-tab-not-open');
 
   return (
     <section className="popup-bridge" aria-labelledby="popup-bridge-title">
@@ -94,14 +94,14 @@ function BridgePanel() {
             <span className={'popup-bridge-badge ' + badgeStyle}>{statusText}</span>
             <span className="popup-bridge-meta tabular">
               {bridge.paired && `:${bridge.port}`}
-              {bridge.paired && bridge.activeTabs > 0 && ' · '}
-              {bridge.activeTabs > 0 && `${bridge.activeTabs} 页在线`}
+              {bridge.paired && ' · '}
+              {bridge.activeTabs > 0 ? `${bridge.activeTabs} 页在线` : '后台直连就绪'}
             </span>
           </div>
           {authFailed ? (
             <div className="popup-bridge-error">配对码已失效，请重新配对</div>
           ) : tabMissing && bridge.paired ? (
-            <div className="popup-bridge-hint">请保持一个已登录的雨课堂页面打开</div>
+            <div className="popup-bridge-hint">请先在 Chrome 中登录雨课堂</div>
           ) : null}
         </div>
       )}

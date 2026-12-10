@@ -16,6 +16,7 @@ import {
   type BridgeClientMessage,
   type BridgeDiscoverResourcesResult,
   type BridgeErrorCode,
+  type BridgeTabClientMessage,
   type BridgeTabServerMessage,
   type ExtensionBridgeConfig,
   type ExtensionBridgeStatus,
@@ -47,6 +48,11 @@ interface BackgroundBridgeDeps {
   getExtensionVersion: () => string;
   setTimeout: typeof globalThis.setTimeout;
   clearTimeout: typeof globalThis.clearTimeout;
+  executeDirect?: (
+    platform: PlatformInfo,
+    request: BridgeTabServerMessage,
+    signal: AbortSignal,
+  ) => Promise<BridgeTabClientMessage>;
 }
 
 interface Connection {
@@ -59,7 +65,8 @@ interface Connection {
 interface PendingRequest {
   id: string;
   action: BridgeAction;
-  port: chrome.runtime.Port;
+  port?: chrome.runtime.Port;
+  controller?: AbortController;
   platform: PlatformInfo;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -275,6 +282,7 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
   const getExtensionVersion = deps.getExtensionVersion ?? (() => chrome.runtime.getManifest().version);
   const setTimer = deps.setTimeout ?? globalThis.setTimeout.bind(globalThis);
   const clearTimer = deps.clearTimeout ?? globalThis.clearTimeout.bind(globalThis);
+  const executeDirect = deps.executeDirect;
 
   let config: ExtensionBridgeConfig | undefined;
   let loaded = false;
@@ -353,13 +361,14 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
     if (!request) return;
     pending.delete(tabRequestId);
     clearTimer(request.timer);
+    request.controller?.abort();
     return request;
   }
 
   function finishRequest(tabRequestId: string, errorCode: BridgeErrorCode) {
     const request = takeRequest(tabRequestId);
     if (!request || !connection) return;
-    if (errorCode === 'bridge-timeout') {
+    if (errorCode === 'bridge-timeout' && request.port) {
       const entry = tabs.get(request.port);
       if (entry) entry.consecutiveFailures += 1;
     }
@@ -432,6 +441,17 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
 
     const tab = selectTab(origin);
     if (!tab) {
+      const directPlatform = typeof origin === 'string' ? detectPlatform(origin) : null;
+      if (executeDirect && directPlatform && (downloadOrigin === undefined || downloadOrigin === directPlatform.origin)) {
+        const controller = new AbortController();
+        const timer = setTimer(() => finishRequest(tabRequestId, 'bridge-timeout'), REQUEST_TIMEOUTS[action]);
+        pending.set(tabRequestId, { id, action, controller, platform: directPlatform, timer });
+        void executeDirect(directPlatform, request, controller.signal).then(
+          result => settleDirectResponse(tabRequestId, current, asRecord(result)),
+          () => settleDirectResponse(tabRequestId, current, undefined),
+        );
+        return;
+      }
       lastError = 'yuketang-tab-not-open';
       send(current, failure(id, lastError, action));
       return;
@@ -528,12 +548,12 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
     }
   }
 
-  function relayTabResponse(port: chrome.runtime.Port, message: Record<string, unknown>) {
-    if (typeof message.id !== 'string') return;
-    const request = pending.get(message.id);
-    if (request?.port !== port || message.action !== request.action || !connection?.authenticated) return;
-    takeRequest(message.id);
-    const { id, action, platform } = request;
+  function buildSafeResponse(
+    id: string,
+    action: BridgeAction,
+    platform: PlatformInfo,
+    message: Record<string, unknown>,
+  ): BridgeClientMessage {
     let response = failure(id, 'invalid-response', action);
     if (message.ok === false && TAB_ERRORS.has(message.errorCode)) {
       response = failure(id, message.errorCode as BridgeErrorCode, action);
@@ -556,6 +576,26 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
         }
       }
     }
+    return response;
+  }
+
+  function settleDirectResponse(tabRequestId: string, originConn: Connection, message: Record<string, unknown> | undefined) {
+    const request = pending.get(tabRequestId);
+    if (!request || request.port !== undefined || connection !== originConn || !originConn.authenticated) return;
+    takeRequest(tabRequestId);
+    const response = message && message.action === request.action
+      ? buildSafeResponse(request.id, request.action, request.platform, message)
+      : failure(request.id, 'network-error', request.action);
+    if (response.type === 'response' && response.ok && lastError === 'yuketang-tab-not-open') lastError = undefined;
+    send(originConn, response);
+  }
+
+  function relayTabResponse(port: chrome.runtime.Port, message: Record<string, unknown>) {
+    if (typeof message.id !== 'string') return;
+    const request = pending.get(message.id);
+    if (request?.port !== port || message.action !== request.action || !connection?.authenticated) return;
+    takeRequest(message.id);
+    const response = buildSafeResponse(request.id, request.action, request.platform, message);
     if (response.type === 'response' && response.ok) {
       const entry = tabs.get(port);
       if (entry) entry.consecutiveFailures = 0;

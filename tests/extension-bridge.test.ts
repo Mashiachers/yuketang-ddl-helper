@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBackgroundBridge, parsePairingCode } from '../src/background/bridgeClient';
+import { createBackgroundDirectExecutor, createBackgroundFetch } from '../src/background/directExecutor';
 import { startBridgeTabClient } from '../src/content/bridgeTab';
 import { YuketangApiError } from '../src/core/api/client';
 import type { discoverCourseResources } from '../src/core/resources/adapter';
@@ -687,5 +688,98 @@ describe('content bridge tab', () => {
       type: 'TAB_RESPONSE', id: 'fetch', action: 'fetch_material_bytes', ok: false, errorCode: 'invalid-response',
     }));
     client.stop();
+  });
+});
+
+describe('background direct executor fallback (no Yuketang tab required)', () => {
+  it('rewrites same-origin fetch mode to cors with credentials:include and blocks off-origin URLs', async () => {
+    const innerFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}', { status: 200 }));
+    const bgFetch = createBackgroundFetch(CHANGJIANG, innerFetch);
+
+    await bgFetch(CHANGJIANG + '/v2/api/web/courses/list', { mode: 'same-origin', credentials: 'same-origin' });
+    expect(innerFetch).toHaveBeenCalledWith(
+      CHANGJIANG + '/v2/api/web/courses/list',
+      expect.objectContaining({ mode: 'cors', credentials: 'include' }),
+    );
+
+    const blocked = await bgFetch('https://evil.example.com/steal', { mode: 'same-origin' });
+    expect(blocked.status).toBe(400);
+    expect(innerFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves list_courses via executeDirect when no Yuketang tab is open', async () => {
+    const stored: Record<string, unknown> = { [BRIDGE_STORAGE_KEY]: { enabled: true, port: 24680, token: TOKEN } };
+    const storage = {
+      get: vi.fn(async (keys: string[]) => Object.fromEntries(keys.map(key => [key, stored[key]]))),
+      set: vi.fn(async (items: Record<string, unknown>) => { Object.assign(stored, items); }),
+      remove: vi.fn(async (keys: string[]) => { for (const key of keys) delete stored[key]; }),
+    };
+    const sockets: TestSocket[] = [];
+    const executeDirect = createBackgroundDirectExecutor({
+      getCsrfToken: async () => 'csrftoken=safe-csrf',
+      createClient: (_platform, opts) => ({
+        listCourses: async () => {
+          expect(opts.cookie).toBe('csrftoken=safe-csrf');
+          return [{ id: 'c1', name: '数字信号处理', classroomId: 'cr1', term: '202601' }];
+        },
+      }),
+    });
+    const bridge = createBackgroundBridge({
+      storage,
+      createWebSocket: () => {
+        const socket = new TestSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      getExtensionVersion: () => '0.4.1',
+      executeDirect,
+    });
+    await bridge.ensureConnected();
+    sockets[0].open();
+    sockets[0].receive({ type: 'auth_ok', version: 1 });
+
+    // No tab registered at all -> falls back to Service Worker direct execution
+    sockets[0].receive({ type: 'request', id: 'direct-1', action: 'list_courses', origin: CHANGJIANG });
+
+    await vi.waitFor(() => expect(sockets[0].lastSent()).toEqual({
+      type: 'response',
+      id: 'direct-1',
+      ok: true,
+      action: 'list_courses',
+      origin: CHANGJIANG,
+      sourcePlatform: '长江雨课堂',
+      courses: [{ id: 'c1', name: '数字信号处理', classroomId: 'cr1', term: '202601' }],
+    }));
+  });
+
+  it('aborts in-flight executeDirect when the WebSocket disconnects', async () => {
+    const stored: Record<string, unknown> = { [BRIDGE_STORAGE_KEY]: { enabled: true, port: 24680, token: TOKEN } };
+    const storage = {
+      get: vi.fn(async (keys: string[]) => Object.fromEntries(keys.map(key => [key, stored[key]]))),
+      set: vi.fn(async (items: Record<string, unknown>) => { Object.assign(stored, items); }),
+      remove: vi.fn(async (keys: string[]) => { for (const key of keys) delete stored[key]; }),
+    };
+    const sockets: TestSocket[] = [];
+    let observedSignal: AbortSignal | undefined;
+    const bridge = createBackgroundBridge({
+      storage,
+      createWebSocket: () => {
+        const socket = new TestSocket();
+        sockets.push(socket);
+        return socket;
+      },
+      getExtensionVersion: () => '0.4.1',
+      executeDirect: async (_platform, _req, signal) => {
+        observedSignal = signal;
+        return await new Promise(() => {});
+      },
+    });
+    await bridge.ensureConnected();
+    sockets[0].open();
+    sockets[0].receive({ type: 'auth_ok', version: 1 });
+    sockets[0].receive({ type: 'request', id: 'direct-abort', action: 'list_courses', origin: CHANGJIANG });
+    expect(observedSignal?.aborted).toBe(false);
+    sockets[0].close();
+    expect(observedSignal?.aborted).toBe(true);
   });
 });

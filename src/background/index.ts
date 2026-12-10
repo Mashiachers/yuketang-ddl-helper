@@ -3,8 +3,9 @@ import { detectPlatform } from '../core/platform/detector';
 
 import { BRIDGE_TAB_PORT_NAME } from '../types/bridge';
 import { createBackgroundBridge, parsePairingCode } from './bridgeClient';
+import { createBackgroundDirectExecutor } from './directExecutor';
 
-const bridge = createBackgroundBridge();
+const bridge = createBackgroundBridge({ executeDirect: createBackgroundDirectExecutor() });
 void bridge.ensureConnected();
 
 chrome.runtime.onConnect.addListener(port => {
