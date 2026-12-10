@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { chmod, mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { chmod, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { BRIDGE_PROTOCOL_VERSION, DEFAULT_BRIDGE_PORT, type BridgePairingState } from '../types/bridge';
@@ -63,13 +63,56 @@ async function readState(file: string): Promise<BridgePairingState | undefined> 
   };
 }
 
+const STALE_LOCK_MS = 30_000;
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return hasCode(error, 'EPERM');
+  }
+}
+
+async function isStaleLock(path: string): Promise<boolean> {
+  try {
+    const content = await readFile(path, 'utf8');
+    const parsed = JSON.parse(content) as { pid?: unknown; ts?: unknown };
+    if (typeof parsed.ts === 'number' && Date.now() - parsed.ts > STALE_LOCK_MS) return true;
+    if (typeof parsed.pid === 'number' && !isProcessAlive(parsed.pid)) return true;
+    return false;
+  } catch (error) {
+    if (hasCode(error, 'ENOENT')) return false;
+    try {
+      const info = await stat(path);
+      return Date.now() - info.mtimeMs > STALE_LOCK_MS;
+    } catch {
+      return false;
+    }
+  }
+}
+
 async function acquireLock(path: string) {
   const deadline = Date.now() + 5000;
   for (;;) {
     try {
-      return await open(path, 'wx', 0o600);
+      const handle = await open(path, 'wx', 0o600);
+      try {
+        await handle.writeFile(JSON.stringify({ pid: process.pid, ts: Date.now() }), 'utf8');
+      } catch (writeError) {
+        await handle.close().catch(() => {});
+        await rm(path, { force: true }).catch(() => {});
+        throw writeError;
+      }
+      return handle;
     } catch (error) {
-      if (!hasCode(error, 'EEXIST') || Date.now() >= deadline) throw error;
+      if (!hasCode(error, 'EEXIST')) throw error;
+      if (await isStaleLock(path)) {
+        await rm(path, { force: true }).catch(() => {});
+        continue;
+      }
+      if (Date.now() >= deadline) throw error;
       await delay(50);
     }
   }

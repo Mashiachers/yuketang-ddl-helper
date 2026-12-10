@@ -12,6 +12,8 @@ const options = {
   'within-hours': { type: 'string' },
   since: { type: 'string' },
   mode: { type: 'string' },
+  query: { type: 'string' },
+  limit: { type: 'string' },
   refresh: { type: 'boolean' },
   'include-files': { type: 'boolean' },
 } as const;
@@ -25,11 +27,11 @@ interface CommandHelp {
 }
 
 const commands: Record<ToolName, CommandHelp> = {
-  list_courses: { summary: 'List accessible courses.', optional: ['refresh'] },
+  list_courses: { summary: 'List accessible courses.', optional: ['query', 'limit', 'refresh'] },
   get_course: { summary: 'Show one course.', required: ['course-id'], optional: ['refresh'] },
-  list_assignments: { summary: 'List assignments and exams.', required: ['course-id'], optional: ['refresh'] },
+  list_assignments: { summary: 'List assignments and exams.', required: ['course-id'], optional: ['query', 'limit', 'refresh'] },
   get_upcoming_deadlines: { summary: 'List upcoming deadlines.', optional: ['within-hours', 'refresh'] },
-  list_course_materials: { summary: 'List course materials.', required: ['course-id'], optional: ['refresh'] },
+  list_course_materials: { summary: 'List course materials.', required: ['course-id'], optional: ['query', 'limit', 'refresh'] },
   download_material: { summary: 'Download an authorized material to the local output directory.', required: ['course-id', 'resource-key'], optional: ['refresh'] },
   export_course: { summary: 'Export a course as a local ZIP. Use --include-files to fetch authorized files in knowledge-base or notebooklm mode.', required: ['course-id'], optional: ['mode', 'include-files', 'refresh'] },
   get_sync_status: { summary: 'Show status from the local resource index.' },
@@ -42,6 +44,8 @@ const optionHelp: Record<CommandOption, string> = {
   'within-hours': '<hours>',
   since: '<ISO-8601-timestamp>',
   mode: '<knowledge-base|notebooklm|ai-context|json-only|markdown-only>',
+  query: '<keyword>',
+  limit: '<count>',
   refresh: '',
   'include-files': '',
 };
@@ -134,6 +138,14 @@ export async function runCli(argv: string[], io: CliIo, signal?: AbortSignal): P
   if (values['resource-key'] !== undefined) args.resourceKey = values['resource-key'];
   if (values.since !== undefined) args.since = values.since;
   if (values.mode !== undefined) args.mode = values.mode;
+  if (values.query !== undefined) args.query = values.query;
+  if (values.limit !== undefined) {
+    const limitValue = Number(values.limit);
+    if (!/^\d+$/.test(values.limit) || !Number.isSafeInteger(limitValue) || limitValue < 1) {
+      return usageError('The limit must be a positive integer.');
+    }
+    args.limit = limitValue;
+  }
   if (values.refresh !== undefined) args.refresh = values.refresh;
   if (values['include-files'] !== undefined) args.includeFiles = values['include-files'];
   if (values['within-hours'] !== undefined) {

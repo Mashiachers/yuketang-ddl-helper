@@ -3,45 +3,53 @@
   --font-serif: "Georgia", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STZhongsong", serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
 
-  /* Claude Warm Parchment & Terracotta Palette */
-  --bg: #f5f4ed;
+  /* Authentic Anthropic / Claude Warm Ivory & Charcoal Palette */
+  --bg: #faf9f5;
   --bg-card: #ffffff;
-  --bg-subtle: #efede5;
-  --border: rgba(31, 30, 29, 0.1);
-  --border-strong: rgba(31, 30, 29, 0.2);
+  --bg-subtle: #f5f4ed;
+  --bg-recessed: #f0eee6;
+  --border: #e8e6dc;
+  --border-strong: #d1cfc5;
   --text: #141413;
   --text-muted: #5e5d59;
-  --accent: #c96442;
-  --accent-hover: #b55535;
-  --accent-grad: #c96442;
-  --accent-soft: rgba(201, 100, 66, 0.11);
-  --critical: #b42318;
-  --critical-soft: rgba(180, 35, 24, 0.09);
-  --warning: #9a5210;
-  --warning-soft: rgba(201, 122, 43, 0.12);
-  --success: #2b6a47;
-  --shadow-card: 0 1px 2px rgba(20, 20, 19, 0.04);
+  --cta-bg: #141413;
+  --cta-hover: #30302e;
+  --cta-ink: #faf9f5;
+  --accent: #d97757;
+  --accent-hover: #c6613f;
+  --accent-soft: rgba(217, 119, 87, 0.11);
+  --focus-color: #c46849;
+  --critical: #bf4d43;
+  --critical-soft: rgba(191, 77, 67, 0.09);
+  --warning: #9a5b13;
+  --warning-soft: rgba(201, 122, 43, 0.11);
+  --success: #2f6f5b;
+  --shadow-card: none;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1f1e1d;
-    --bg-card: #262624;
-    --bg-subtle: #2e2d2a;
-    --border: rgba(245, 244, 237, 0.1);
-    --border-strong: rgba(245, 244, 237, 0.2);
-    --text: #eceae3;
-    --text-muted: #a6a399;
+    --bg: #141413;
+    --bg-card: #1a1918;
+    --bg-subtle: #262624;
+    --bg-recessed: #262624;
+    --border: #30302e;
+    --border-strong: #3d3d3a;
+    --text: #faf9f5;
+    --text-muted: #b0aea5;
+    --cta-bg: #faf9f5;
+    --cta-hover: #e8e6dc;
+    --cta-ink: #141413;
     --accent: #d97757;
-    --accent-hover: #e1886a;
-    --accent-grad: #d97757;
-    --accent-soft: rgba(217, 119, 87, 0.16);
-    --critical: #f07b6e;
-    --critical-soft: rgba(240, 123, 110, 0.15);
+    --accent-hover: #c6613f;
+    --accent-soft: rgba(217, 119, 87, 0.15);
+    --focus-color: #c46849;
+    --critical: #e57a70;
+    --critical-soft: rgba(229, 122, 112, 0.14);
     --warning: #e5b567;
-    --warning-soft: rgba(229, 181, 103, 0.16);
-    --success: #70bd8d;
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --warning-soft: rgba(229, 181, 103, 0.15);
+    --success: #79b8a3;
+    --shadow-card: none;
   }
 }
 
@@ -55,8 +63,9 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
+  font-feature-settings: "pnum" on, "lnum" on, "liga" on;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -222,9 +231,10 @@ body {
   justify-content: center;
   gap: 6px;
   padding: 8.5px 11px;
-  border-radius: 9px;
+  border-radius: 8px;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   cursor: pointer;
   border: 1px solid var(--border-strong);
   background: var(--bg-card);
@@ -233,7 +243,7 @@ body {
 }
 
 .popup-btn:hover:not(:disabled) {
-  background: var(--bg-subtle);
+  background: var(--bg-recessed);
   border-color: var(--border-strong);
 }
 
@@ -243,13 +253,13 @@ body {
 }
 
 .popup-btn.primary {
-  background: var(--accent);
-  color: #fff;
+  background: var(--cta-bg);
+  color: var(--cta-ink);
   border-color: transparent;
 }
 
 .popup-btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--cta-hover);
 }
 
 .popup-links {
@@ -343,11 +353,23 @@ body {
 }
 
 .popup-bridge-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--bg-subtle);
   color: var(--text-muted);
   font-weight: 600;
+}
+
+.popup-bridge-badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
 }
 
 .popup-bridge-badge.connected {
@@ -358,6 +380,21 @@ body {
 .popup-bridge-badge.waiting {
   background: var(--warning-soft);
   color: var(--warning);
+}
+
+.popup-bridge-badge.error {
+  background: var(--critical-soft);
+  color: var(--critical);
+}
+
+.popup-bridge-meta {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.popup-bridge-hint {
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
 .popup-bridge-form input {

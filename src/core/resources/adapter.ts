@@ -16,7 +16,7 @@ import type {
 } from '../../types';
 import { normalizeCourses, normalizeHomework, parseTimestamp, unwrapRows } from '../normalizer/normalizer';
 import { buildRequestHeaders, detectPlatform } from '../platform/detector';
-import { runRateLimitedQueue } from '../queue/rateLimitedQueue';
+import { runRateLimitedQueue, sleepWithAbort } from '../queue/rateLimitedQueue';
 import {
   announcementEndpoints,
   chapterEndpoints,
@@ -231,6 +231,9 @@ export function stripHtmlToText(raw: string): string {
  * and embedded credentials (user:pass@host). External URLs are permitted only when
  * allowExternalHttps is true and the resolved protocol is https:.
  */
+let cachedBaseOrigin = '';
+let cachedBaseUrl: URL | undefined;
+
 export function sanitizeResourceUrl(
   raw: unknown,
   origin: string,
@@ -243,10 +246,16 @@ export function sanitizeResourceUrl(
   if (DANGEROUS_SCHEME_REGEX.test(trimmed)) return undefined;
 
   let base: URL;
-  try {
-    base = new URL(origin);
-  } catch {
-    return undefined;
+  if (origin === cachedBaseOrigin && cachedBaseUrl) {
+    base = cachedBaseUrl;
+  } else {
+    try {
+      base = new URL(origin);
+      cachedBaseOrigin = origin;
+      cachedBaseUrl = base;
+    } catch {
+      return undefined;
+    }
   }
 
   let parsed: URL;
@@ -1246,28 +1255,6 @@ function normalizeType19HomeworkRows(
   return out;
 }
 
-function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
-  if (ms <= 0) {
-    if (signal?.aborted) return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
-    return Promise.resolve();
-  }
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    function onAbort() {
-      clearTimeout(timer);
-      reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
-    }
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 function inspectBusinessStatus(data: unknown): { outcome: 'ok' | ResourceErrorCode; note?: string } {
   const obj = asRecord(data);
   if (!obj) {
@@ -1553,8 +1540,8 @@ export async function discoverCourseResources(
   const timeoutMs = clampInt(options.timeoutMs, 12_000, 100, 60_000);
   const maxRetries = clampInt(options.maxRetries, 2, 0, 5);
   const retryBaseDelayMs = options.retryBaseDelayMs ?? 200;
-  const concurrency = clampInt(options.concurrency, 2, 1, 4);
-  const intervalMs = options.intervalMs ?? 250;
+  const concurrency = clampInt(options.concurrency, 4, 1, 8);
+  const intervalMs = options.intervalMs ?? 40;
 
   // Step 1: Resolve course list.
   let courses: Course[] = [];
@@ -1735,93 +1722,96 @@ export async function discoverCourseResources(
 
     if (taskSignal?.aborted || sawCancelled) return;
 
-    // 2B. Chapter / progress tree discovery (non-fatal).
+    // 2B & 2C. Run chapter/progress tree and announcements discovery in parallel (both non-fatal).
     if (!logUnauthorized) {
-      for (const candidate of chapterEndpoints(classroomId, course.id, hostname)) {
-        const res = await fetchWithTimeoutAndRetry(new URL(candidate.path, platform.origin), {
-          headers,
-          fetchImpl,
-          signal: taskSignal,
-          timeoutMs,
-          maxRetries,
-          retryBaseDelayMs,
-        });
-
-        if (res.ok) {
-          anyCourseSuccess = true;
-          const chapterMaterials = normalizeCourseMaterials(res.data, course, platform.origin, {
-            experimental: candidate.experimental,
+      const discoverChapters = async () => {
+        for (const candidate of chapterEndpoints(classroomId, course.id, hostname)) {
+          if (taskSignal?.aborted || sawCancelled) return;
+          const res = await fetchWithTimeoutAndRetry(new URL(candidate.path, platform.origin), {
+            headers,
+            fetchImpl,
+            signal: taskSignal,
+            timeoutMs,
+            maxRetries,
+            retryBaseDelayMs,
           });
-          recordDiagnostic(diagnostics, candidate, res, chapterMaterials.length);
-          for (const mat of chapterMaterials) {
-            const lessonId = mat.metadata?.lessonId;
-            const logKey = mat.metadata?.leafType === 8 && typeof lessonId === 'string'
-              ? logLessonKeys.get(lessonId)
-              : undefined;
-            const key = logKey ?? mat.resourceKey;
-            const prev = materialsMap.get(key);
-            const merged = prev ? mergeMaterials(prev, mat) : mat;
-            if (logKey && merged.metadata && prev?.metadata?.lessonId !== undefined) {
-              merged.metadata.lessonId = prev.metadata.lessonId;
-            }
-            materialsMap.set(key, merged);
-          }
-          break;
-        }
 
-        recordDiagnostic(diagnostics, candidate, res);
-        if (res.outcome === 'cancelled') {
-          sawCancelled = true;
-          return;
+          if (res.ok) {
+            anyCourseSuccess = true;
+            const chapterMaterials = normalizeCourseMaterials(res.data, course, platform.origin, {
+              experimental: candidate.experimental,
+            });
+            recordDiagnostic(diagnostics, candidate, res, chapterMaterials.length);
+            for (const mat of chapterMaterials) {
+              const lessonId = mat.metadata?.lessonId;
+              const logKey = mat.metadata?.leafType === 8 && typeof lessonId === 'string'
+                ? logLessonKeys.get(lessonId)
+                : undefined;
+              const key = logKey ?? mat.resourceKey;
+              const prev = materialsMap.get(key);
+              const merged = prev ? mergeMaterials(prev, mat) : mat;
+              if (logKey && merged.metadata && prev?.metadata?.lessonId !== undefined) {
+                merged.metadata.lessonId = prev.metadata.lessonId;
+              }
+              materialsMap.set(key, merged);
+            }
+            break;
+          }
+
+          recordDiagnostic(diagnostics, candidate, res);
+          if (res.outcome === 'cancelled') {
+            sawCancelled = true;
+            return;
+          }
+          if (res.outcome === 'unauthorized') {
+            sawUnauthorized = true;
+            break;
+          }
         }
-        if (res.outcome === 'unauthorized') {
-          sawUnauthorized = true;
-          break;
+      };
+
+      const discoverAnnouncements = async () => {
+        for (const candidate of announcementEndpoints(classroomId, 20, 0, hostname)) {
+          if (taskSignal?.aborted || sawCancelled) return;
+          const res = await fetchWithTimeoutAndRetry(new URL(candidate.path, platform.origin), {
+            headers,
+            fetchImpl,
+            signal: taskSignal,
+            timeoutMs,
+            maxRetries,
+            retryBaseDelayMs,
+          });
+
+          if (res.ok) {
+            anyCourseSuccess = true;
+            const anns = normalizeAnnouncements(res.data, course, platform.origin, {
+              experimental: candidate.experimental,
+            });
+            recordDiagnostic(diagnostics, candidate, res, anns.length);
+            for (const ann of anns) {
+              announcementsMap.set(ann.resourceKey, ann);
+              for (const att of ann.attachments ?? []) {
+                const prev = materialsMap.get(att.resourceKey);
+                materialsMap.set(att.resourceKey, prev ? mergeMaterials(prev, att) : att);
+              }
+            }
+            break;
+          }
+
+          recordDiagnostic(diagnostics, candidate, res);
+          if (res.outcome === 'cancelled') {
+            sawCancelled = true;
+            return;
+          }
         }
-      }
+      };
+
+      await Promise.all([discoverChapters(), discoverAnnouncements()]);
     }
 
     if (taskSignal?.aborted || sawCancelled) return;
 
-    // 2C. Announcements discovery (non-fatal).
-    if (!logUnauthorized) {
-      for (const candidate of announcementEndpoints(classroomId, 20, 0, hostname)) {
-        const res = await fetchWithTimeoutAndRetry(new URL(candidate.path, platform.origin), {
-          headers,
-          fetchImpl,
-          signal: taskSignal,
-          timeoutMs,
-          maxRetries,
-          retryBaseDelayMs,
-        });
-
-        if (res.ok) {
-          anyCourseSuccess = true;
-          const anns = normalizeAnnouncements(res.data, course, platform.origin, {
-            experimental: candidate.experimental,
-          });
-          recordDiagnostic(diagnostics, candidate, res, anns.length);
-          for (const ann of anns) {
-            announcementsMap.set(ann.resourceKey, ann);
-            for (const att of ann.attachments ?? []) {
-              const prev = materialsMap.get(att.resourceKey);
-              materialsMap.set(att.resourceKey, prev ? mergeMaterials(prev, att) : att);
-            }
-          }
-          break;
-        }
-
-        recordDiagnostic(diagnostics, candidate, res);
-        if (res.outcome === 'cancelled') {
-          sawCancelled = true;
-          return;
-        }
-      }
-    }
-
-    if (taskSignal?.aborted || sawCancelled) return;
-
-    // 2D. Slide page hydration for discovered presentations/lessons lacking slideImages.
+    // 2D. Slide page hydration for discovered presentations/lessons lacking slideImages (concurrent bounded).
     if (!logUnauthorized) {
       const courseSlidesNeedingHydration = [...materialsMap.values()].filter(
         m =>
@@ -1832,8 +1822,8 @@ export async function discoverCourseResources(
           (typeof m.metadata?.presentationId === 'string' || typeof m.metadata?.lessonId === 'string'),
       );
 
-      for (const mat of courseSlidesNeedingHydration.slice(0, 20)) {
-        if (taskSignal?.aborted || sawCancelled) return;
+      const hydrateTasks = courseSlidesNeedingHydration.slice(0, 20).map(mat => async (hydrateSignal?: AbortSignal) => {
+        if (hydrateSignal?.aborted || sawCancelled) return;
         const explicitPresentationId =
           typeof mat.metadata?.presentationId === 'string' ? mat.metadata.presentationId : undefined;
         const lessonId =
@@ -1847,7 +1837,7 @@ export async function discoverCourseResources(
           const summaryRes = await fetchWithTimeoutAndRetry(new URL(summaryCandidate.path, platform.origin), {
             headers,
             fetchImpl,
-            signal: taskSignal,
+            signal: hydrateSignal,
             timeoutMs,
             maxRetries,
             retryBaseDelayMs,
@@ -1870,19 +1860,26 @@ export async function discoverCourseResources(
           }
         }
 
+        if (presentationIds.length === 0 || hydrateSignal?.aborted || sawCancelled) return;
+
+        const slideResults = await Promise.all(
+          presentationIds.map(async presEntry => {
+            const slideCandidate = presentationSlidesEndpoint(presEntry.id, lessonId, hostname);
+            const slideRes = await fetchWithTimeoutAndRetry(new URL(slideCandidate.path, platform.origin), {
+              headers,
+              fetchImpl,
+              signal: hydrateSignal,
+              timeoutMs,
+              maxRetries,
+              retryBaseDelayMs,
+            });
+            return { presEntry, slideCandidate, slideRes };
+          }),
+        );
+
         let upgradedLesson = false;
-        for (let idx = 0; idx < presentationIds.length; idx++) {
-          if (taskSignal?.aborted || sawCancelled) return;
-          const presEntry = presentationIds[idx];
-          const slideCandidate = presentationSlidesEndpoint(presEntry.id, lessonId, hostname);
-          const slideRes = await fetchWithTimeoutAndRetry(new URL(slideCandidate.path, platform.origin), {
-            headers,
-            fetchImpl,
-            signal: taskSignal,
-            timeoutMs,
-            maxRetries,
-            retryBaseDelayMs,
-          });
+        for (let idx = 0; idx < slideResults.length; idx++) {
+          const { presEntry, slideCandidate, slideRes } = slideResults[idx];
           if (slideRes.ok) {
             const pages = normalizeSlidePages(slideRes.data, platform.origin);
             recordDiagnostic(diagnostics, slideCandidate, slideRes, pages.length);
@@ -1915,6 +1912,14 @@ export async function discoverCourseResources(
             }
           }
         }
+      });
+
+      if (hydrateTasks.length > 0) {
+        await runRateLimitedQueue(hydrateTasks, {
+          concurrency: 6,
+          intervalMs: 0,
+          signal: taskSignal,
+        });
       }
     }
 

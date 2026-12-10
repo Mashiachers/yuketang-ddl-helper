@@ -5,8 +5,8 @@ import type {
 import { runRateLimitedQueue } from '../queue/rateLimitedQueue';
 import { computeSha256Hex } from './indexStore';
 import { buildSafeRelativePath, deduplicateFilename, neutralizeActiveExtension, sanitizeFilename } from './naming';
-import { mergeSlideImagesToPdf } from './pdf';
-import type { SlideImageConverter, SlideImageInput } from './pdf';
+import { buildPdfFromJpegPages, prepareSlideImageForPdf } from './pdf';
+import type { SlideImageConverter } from './pdf';
 
 type FileBytes = { bytes: Uint8Array; mimeType: string };
 export type DemoByteResolver = (material: CourseMaterial, page?: SlidePageAsset) =>
@@ -50,13 +50,13 @@ function failure(material: CourseMaterial, code: ResourceErrorCode): DownloadIte
 
 function abortable<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return operation;
+  if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise((resolve, reject) => {
     const abort = () => {
       signal.removeEventListener('abort', abort);
       reject(signal.reason);
     };
     signal.addEventListener('abort', abort, { once: true });
-    if (signal.aborted) abort();
     void operation.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
 }
@@ -113,13 +113,15 @@ export function triggerBrowserDownload(bytesOrBlob: Uint8Array | Blob, filename:
   }
 }
 
+const SLIDE_PAGE_CONCURRENCY = 6;
+
 export function createDownloadService(deps: DownloadServiceDependencies = {}) {
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const origin = deps.origin ? new URL(deps.origin).origin : globalThis.location?.origin;
 
   async function downloadBatch(materials: readonly CourseMaterial[], options: DownloadBatchOptions = {}): Promise<DownloadBatchResult> {
     const { signal, skipAlreadyDownloaded = true, forceRedownload = false, mergeSlideImagesToPdf: merge = true,
-      timeoutMs = 20_000, concurrency = 2, intervalMs = 250 } = options;
+      timeoutMs = 20_000, concurrency = 4, intervalMs = 50 } = options;
     const maxTotal = options.maxTotalBytes ?? deps.maxTotalBytes ?? 150 * 1024 * 1024;
     const maxRetries = options.maxRetries ?? 2;
     if (!Number.isSafeInteger(maxTotal) || maxTotal < 0 || !Number.isInteger(maxRetries) ||
@@ -149,20 +151,24 @@ export function createDownloadService(deps: DownloadServiceDependencies = {}) {
         held += amount;
       }
 
-      async function getFile(raw?: string, page?: SlidePageAsset): Promise<FileBytes> {
+      async function getFile(raw?: string, page?: SlidePageAsset, fileSignal: AbortSignal | undefined = signal): Promise<FileBytes> {
         for (let attempt = 0; ; attempt++) {
-          signal?.throwIfAborted();
-          const before = held;
+          fileSignal?.throwIfAborted();
+          let attemptReserved = 0;
+          const reserveAttempt = (amount: number) => {
+            reserve(amount);
+            attemptReserved += amount;
+          };
           const timeout = new AbortController();
           const timer = setTimeout(() => timeout.abort(), timeoutMs);
-          const requestSignal = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
+          const requestSignal = fileSignal ? AbortSignal.any([fileSignal, timeout.signal]) : timeout.signal;
 
           async function read(): Promise<FileBytes> {
             const demo = await deps.demoByteResolver?.(material, page);
             requestSignal.throwIfAborted();
             if (demo) {
               if (!demo.bytes.length) throw new DownloadError('invalid-response');
-              reserve(demo.bytes.length);
+              reserveAttempt(demo.bytes.length);
               return demo;
             }
             if (!raw) throw new DownloadError('not-found');
@@ -203,9 +209,9 @@ export function createDownloadService(deps: DownloadServiceDependencies = {}) {
                   const { done, value } = await abortable(reader.read(), requestSignal);
                   requestSignal.throwIfAborted();
                   if (done) break;
-                  reserve(value.length);
+                  reserveAttempt(value.length);
                   length += value.length;
-                  chunks.push(value);
+                  if (value.length > 0) chunks.push(value);
                 }
               } catch (error) {
                 void reader.cancel().catch(() => {});
@@ -215,6 +221,7 @@ export function createDownloadService(deps: DownloadServiceDependencies = {}) {
                 reader.releaseLock();
               }
               if (!length) throw new DownloadError('invalid-response');
+              if (chunks.length === 1) return { bytes: chunks[0], mimeType };
               const bytes = new Uint8Array(length);
               let offset = 0;
               for (const chunk of chunks) {
@@ -231,9 +238,10 @@ export function createDownloadService(deps: DownloadServiceDependencies = {}) {
           try {
             return await abortable(read(), requestSignal);
           } catch (error) {
-            reserved -= held - before;
-            held = before;
+            reserved -= attemptReserved;
+            held -= attemptReserved;
             if (signal?.aborted) throw new DownloadError('cancelled');
+            if (fileSignal?.aborted) throw new DownloadError('cancelled');
             const problem = timeout.signal.aborted ? new DownloadError('timeout', true) :
               error instanceof DownloadError ? error : new DownloadError('network-error', true);
             if (!problem.retryable || attempt >= retryLimit) throw problem;
@@ -252,15 +260,44 @@ export function createDownloadService(deps: DownloadServiceDependencies = {}) {
           throw new DownloadError('unsupported-format');
         }
         if (merged && pages) {
-          const images: SlideImageInput[] = [];
-          for (const page of [...pages].sort((a, b) => a.index - b.index)) {
-            images.push({ ...await getFile(page.url, page), width: page.width, height: page.height });
-          }
+          const sortedPages = [...pages].sort((a, b) => a.index - b.index);
+          const preparedPages = new Array<{ bytes: Uint8Array; width?: number; height?: number }>(sortedPages.length);
+          const slideAbort = new AbortController();
+          const pageSignal = signal ? AbortSignal.any([signal, slideAbort.signal]) : slideAbort.signal;
+          const workerCount = Math.min(SLIDE_PAGE_CONCURRENCY, sortedPages.length);
+          let nextPage = 0;
+          let firstError: unknown;
+
+          const runSlideWorker = async () => {
+            while (nextPage < sortedPages.length && firstError === undefined) {
+              pageSignal.throwIfAborted();
+              const pageIdx = nextPage++;
+              const page = sortedPages[pageIdx];
+              try {
+                const fetched = await getFile(page.url, page, pageSignal);
+                pageSignal.throwIfAborted();
+                const prepared = await abortable(
+                  prepareSlideImageForPdf({ ...fetched, width: page.width, height: page.height }, deps.imageConverter),
+                  pageSignal,
+                );
+                const delta = prepared.bytes.length - fetched.bytes.length;
+                if (delta !== 0) reserve(delta);
+                preparedPages[pageIdx] = prepared;
+              } catch (err) {
+                if (firstError === undefined) {
+                  firstError = err;
+                  slideAbort.abort();
+                }
+                return;
+              }
+            }
+          };
+
+          await Promise.all(Array.from({ length: workerCount }, runSlideWorker));
+          if (firstError !== undefined) throw firstError;
+          signal?.throwIfAborted();
           progress('converting-pdf', material.title);
-          const bytes = await abortable(mergeSlideImagesToPdf(images, deps.imageConverter, {
-            signal,
-            onOutputSize: length => reserve(length - held),
-          }), signal);
+          const bytes = buildPdfFromJpegPages(preparedPages, length => reserve(length - held));
           file = { bytes, mimeType: 'application/pdf' };
         } else {
           if (!material.downloadUrl && pages?.length) throw new DownloadError('unsupported-format');

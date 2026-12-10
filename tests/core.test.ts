@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HomeworkItem, SyncResult } from '../src/types';
 import {
   buildIcsContent, buildRequestHeaders, createDemoData, createYuketangClient, ddlService,
-  detectPlatform, escapeIcsText, formatAiPrompt, getItemKey, getStatsSummary,
-  isYuketangHost, normalizeCourses, normalizeHomework, parseCookies, parseImportedJson,
-  parseTimestamp, runRateLimitedQueue,
+  DEFAULT_SLIDE_CDN_ORIGIN, detectPlatform, escapeIcsText, formatAiPrompt, getItemKey, getStatsSummary,
+  isAllowedSlideCdnOrigin, isYuketangHost, normalizeCourses, normalizeHomework, parseCookies,
+  parseImportedJson, parseSafeHttpsUrl, parseTimestamp, runRateLimitedQueue,
 } from '../src/core';
 import * as storage from '../src/core/storage/storage';
 
@@ -325,5 +325,43 @@ describe('storage and service', () => {
     expect(items.find(i => i.id === '7')).toBeUndefined();
     expect(items.find(i => i.id === '8')).toBeUndefined();
     expect(items.find(i => i.id === '9')).toMatchObject({ status: 'pending', url: cjOrigin + '/v2/web/studentLog/999' });
+  });
+
+  it('validates safe HTTPS URLs and allowed multi-CDN slide origins strictly', () => {
+    expect(DEFAULT_SLIDE_CDN_ORIGIN).toBe('https://yangtse-pri-ups.yuketang.cn');
+    expect(parseSafeHttpsUrl('https://changjiang.yuketang.cn/v2/api?a=1')?.hostname).toBe('changjiang.yuketang.cn');
+    for (const bad of [
+      null, 42, '', 'http://changjiang.yuketang.cn/a', 'https://changjiang.yuketang.cn:443/a',
+      'https://user@changjiang.yuketang.cn/a', 'https://user:pass@changjiang.yuketang.cn/a',
+      'https://changjiang.yuketang.cn/a\nb', 'https://changjiang.yuketang.cn/\u202eabc',
+      'https://changjiang.yuketang.cn/\ud800', 'https://changjiang.yuketang.cn\\a',
+    ]) {
+      expect(parseSafeHttpsUrl(bad)).toBeUndefined();
+    }
+
+    for (const allowed of [
+      DEFAULT_SLIDE_CDN_ORIGIN,
+      'https://pro-pri-ups.yuketang.cn',
+      'https://ups.yuketang.cn',
+      'https://cdn.yuketang.cn',
+      'https://static.yuketang.cn',
+      'https://oss.yuketang.cn',
+      'https://files.yuketang.cn',
+      'https://media.yuketang.cn',
+    ]) {
+      expect(isAllowedSlideCdnOrigin(allowed)).toBe(true);
+    }
+
+    for (const rejected of [
+      'https://www.yuketang.cn',
+      'https://changjiang.yuketang.cn',
+      'https://cdn.yuketang.cn/',
+      'https://cdn.yuketang.cn:443',
+      'http://cdn.yuketang.cn',
+      'https://cdn.yuketang.cn.evil.com',
+      'https://evil.example.com',
+    ]) {
+      expect(isAllowedSlideCdnOrigin(rejected)).toBe(false);
+    }
   });
 });

@@ -8,8 +8,40 @@ const variants: Record<string, Pick<PlatformInfo, 'variant' | 'label'>> = {
   'huanghe.yuketang.cn': { variant: 'huanghe', label: '黄河雨课堂' },
 };
 
+export const DEFAULT_SLIDE_CDN_ORIGIN = 'https://yangtse-pri-ups.yuketang.cn';
+
+const UNSAFE_URL_CHARS = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u;
+const SLIDE_CDN_HOST_PATTERN =
+  /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-)?(?:(?:pri-)?ups|cdn|static|img|media|oss|files?)\.yuketang\.cn$/;
+
 export function isYuketangHost(hostname: string): boolean {
   return /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*yuketang\.cn$/i.test(hostname);
+}
+
+export function parseSafeHttpsUrl(value: unknown): URL | undefined {
+  // Check the raw authority too: URL normalizes away an explicit :443 and empty userinfo.
+  if (
+    typeof value !== 'string' ||
+    !value.isWellFormed() ||
+    !/^https:\/\/[^/:?#@\\\s]+(?:[/?#]|$)/i.test(value) ||
+    UNSAFE_URL_CHARS.test(value)
+  ) {
+    return undefined;
+  }
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.username && !url.password && !url.port) {
+      return url;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+export function isAllowedSlideCdnOrigin(origin: string): boolean {
+  const url = parseSafeHttpsUrl(origin);
+  return !!url && url.origin === origin && SLIDE_CDN_HOST_PATTERN.test(url.hostname);
 }
 
 export function parseCookies(cookie: string): Record<string, string> {

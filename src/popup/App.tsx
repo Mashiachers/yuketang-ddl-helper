@@ -44,8 +44,8 @@ function BridgePanel() {
       if (response?.bridge) setBridge(response.bridge);
       if (!response?.ok || !response.bridge) {
         if (!quiet) setError(response?.ok === false && response.bridge && message.type === 'BRIDGE_PAIR'
-          ? '配对码格式无效，请检查后重试'
-          : '无法读取或更新桥接状态，请重试');
+          ? '配对码格式无效'
+          : '状态更新失败，请重试');
         return;
       }
       if (message.type !== 'BRIDGE_GET_STATUS') {
@@ -53,7 +53,7 @@ function BridgePanel() {
         setPairingCode('');
       }
     } catch {
-      if (inFlight.current === request && !quiet) setError('无法读取或更新桥接状态，请重试');
+      if (inFlight.current === request && !quiet) setError('状态更新失败，请重试');
     } finally {
       if (inFlight.current === request) {
         inFlight.current = undefined;
@@ -76,28 +76,33 @@ function BridgePanel() {
   }, [send, waiting]);
 
   const showForm = bridge && (!bridge.paired || rePairing);
-  const statusText = bridge?.connected ? '已连接本机 MCP' : waiting ? '等待本机 MCP' : '未连接';
-  const badgeStyle = bridge?.connected ? 'connected' : waiting ? 'waiting' : '';
+  const statusText = bridge?.connected ? '已连接' : authFailed ? '配对失效' : waiting ? '等待连接' : '未配对';
+  const badgeStyle = bridge?.connected ? 'connected' : authFailed ? 'error' : waiting ? 'waiting' : '';
+  const tabMissing = Boolean(bridge && (bridge.activeTabs === 0 || bridge.lastError === 'yuketang-tab-not-open'));
 
   return (
     <section className="popup-bridge" aria-labelledby="popup-bridge-title">
       <div className="popup-bridge-row">
-        <h2 id="popup-bridge-title">本机 AI 桥接（免 Cookie）</h2>
+        <h2 id="popup-bridge-title">本机 MCP 桥接</h2>
         <button type="button" className="popup-bridge-link" onClick={() => void send({ type: 'BRIDGE_GET_STATUS' })} disabled={busy}>
-          刷新状态
+          刷新
         </button>
       </div>
       {bridge && (
         <div className="popup-bridge-status" aria-live="polite">
           <div className="popup-bridge-row">
             <span className={'popup-bridge-badge ' + badgeStyle}>{statusText}</span>
-            {bridge.paired && <span className="tabular">端口 {bridge.port}</span>}
+            <span className="popup-bridge-meta tabular">
+              {bridge.paired && `:${bridge.port}`}
+              {bridge.paired && bridge.activeTabs > 0 && ' · '}
+              {bridge.activeTabs > 0 && `${bridge.activeTabs} 页在线`}
+            </span>
           </div>
-          {bridge.activeTabs > 0 && <div>已检测 {bridge.activeTabs} 个雨课堂页面</div>}
-          {(bridge.activeTabs === 0 || bridge.lastError === 'yuketang-tab-not-open') && (
-            <div>请保持至少一个已登录的雨课堂网页打开</div>
-          )}
-          {authFailed && <div className="popup-bridge-error">配对码失效或已重置，请重新配对</div>}
+          {authFailed ? (
+            <div className="popup-bridge-error">配对码已失效，请重新配对</div>
+          ) : tabMissing && bridge.paired ? (
+            <div className="popup-bridge-hint">请保持一个已登录的雨课堂页面打开</div>
+          ) : null}
         </div>
       )}
       {error && <div className="popup-bridge-error" role="alert">{error}</div>}
@@ -118,7 +123,7 @@ function BridgePanel() {
             onChange={event => setPairingCode(event.target.value)}
           />
           <button type="submit" className="popup-btn primary" disabled={busy || !pairingCode.trim()}>
-            连接本机 AI
+            配对
           </button>
         </form>
       )}
@@ -128,10 +133,10 @@ function BridgePanel() {
             setRePairing(!rePairing);
             setPairingCode('');
           }}>
-            {rePairing ? '取消重新配对' : '重新配对'}
+            {rePairing ? '取消' : '重新配对'}
           </button>
           <button type="button" className="popup-bridge-link" disabled={busy} onClick={() => void send({ type: 'BRIDGE_DISCONNECT' })}>
-            断开连接
+            断开
           </button>
         </div>
       )}
@@ -222,14 +227,14 @@ export function PopupApp() {
         failedCourses: 0,
       },
     });
-    setNotice('已加载演示数据，可在雨课堂页面使用完整悬浮看板');
+    setNotice('已加载演示数据');
   };
 
   const handleExport = async () => {
     const target = topPending.length ? effectiveItems.filter(i => i.status === 'pending') : effectiveItems;
     const exportable = target.filter(i => i.deadline !== null);
     if (!exportable.length) {
-      setNotice('当前任务均暂未设置截止时间，可在雨课堂页面中为其设置个人目标时间');
+      setNotice('当前任务均未设截止时间，可在雨课堂页内手动设置');
       return;
     }
     await ddlService.exportIcs(exportable);
@@ -313,10 +318,10 @@ export function PopupApp() {
         </div>
       ) : (
         <div className="popup-empty">
-          <div>暂无已缓存的雨课堂未交作业</div>
-          <div>请前往已登录的雨课堂页面，右下角将自动出现悬浮 DDL 助手。</div>
+          <div>暂无未交作业缓存</div>
+          <div>打开已登录的雨课堂页面即可自动同步</div>
           <button type="button" className="popup-btn" onClick={loadDemoPreview}>
-            加载演示数据预览
+            预览演示数据
           </button>
         </div>
       )}

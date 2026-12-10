@@ -741,4 +741,52 @@ describe('Phase 2 application and MCP bridge mode', () => {
     await expect(app.run('list_courses')).resolves.toMatchObject([{ id: courseId }]);
     expect(listCourses).toHaveBeenCalledTimes(1);
   });
+
+  it('recovers stale bridge.json.lock files (expired timestamp or dead PID) automatically', async () => {
+    const stateDir = await stateDirectory();
+    await loadOrCreateBridgePairingState(stateDir);
+    const lockPath = join(stateDir, 'bridge.json.lock');
+    // Stale by timestamp (> 30s ago)
+    await writeFile(lockPath, JSON.stringify({ pid: process.pid, ts: Date.now() - 60_000 }), 'utf8');
+    const recovered1 = await loadOrCreateBridgePairingState(stateDir);
+    expect(recovered1.port).toBe(DEFAULT_BRIDGE_PORT);
+    // Stale by dead PID
+    await writeFile(lockPath, JSON.stringify({ pid: 999_999_999, ts: Date.now() }), 'utf8');
+    const recovered2 = await resetBridgePairingState(stateDir);
+    expect(recovered2.token).not.toBe(recovered1.token);
+  });
+
+  it('unmasks WebSocket payloads cleanly across unaligned TCP chunks with the 32-bit XOR fast path', async () => {
+    const { bridge } = await startBridge();
+    const raw = await authenticate(bridge);
+    const pending = bridge.listCourses(origin);
+    const request = await raw.readJson();
+    // Construct a payload with non-4-byte-aligned length and split across odd TCP chunk sizes (1, 3, 7, 13, rest)
+    const courses = Array.from({ length: 40 }, (_, i) => ({
+      id: `course-${i + 1}`,
+      name: `信号与系统第${i + 1}讲-ABC`,
+    }));
+    const payload = Buffer.from(JSON.stringify({
+      type: 'response', id: request.id, action: 'list_courses', ok: true,
+      origin, sourcePlatform, courses,
+    }), 'utf8');
+    const mask = randomBytes(4);
+    const header = Buffer.alloc(4 + 4);
+    header[0] = 0x81;
+    header[1] = 0x80 | 126;
+    header.writeUInt16BE(payload.length, 2);
+    mask.copy(header, 4);
+    const masked = Buffer.alloc(payload.length);
+    for (let i = 0; i < payload.length; i++) masked[i] = payload[i] ^ mask[i & 3];
+    const wire = Buffer.concat([header, masked]);
+    const cuts = [1, 4, 7, 11, 24, 57, wire.length];
+    let prev = 0;
+    for (const cut of cuts) {
+      raw.socket.write(wire.subarray(prev, cut));
+      prev = cut;
+    }
+    const result = await pending;
+    expect(result.courses).toHaveLength(40);
+    expect(result.courses[39]).toEqual({ id: 'course-40', name: '信号与系统第40讲-ABC' });
+  });
 });

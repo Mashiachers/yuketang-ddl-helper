@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseResourceIndex } from '../core/resources/indexStore';
@@ -106,18 +106,38 @@ export function createIndexStorage(stateDir: string, profile: string, origin: st
   const partition = createHash('sha256').update(JSON.stringify([profile, origin, sourcePlatform])).digest('hex');
   const file = join(stateDir, `index-${partition}.json`);
   const lockPath = file + '.lock';
+  let cache: { mtimeMs: number; ctimeMs: number; size: number; index: NodeIndex } | undefined;
 
   async function readIndex(): Promise<NodeIndex> {
+    let stats: { mtimeMs: number; ctimeMs: number; size: number };
+    try {
+      stats = await stat(file);
+    } catch (error) {
+      if (hasCode(error, 'ENOENT')) {
+        cache = undefined;
+        return projectIndex(undefined, origin, sourcePlatform);
+      }
+      throw new Error('Unable to read the local resource index');
+    }
+    if (cache && stats.mtimeMs === cache.mtimeMs && stats.ctimeMs === cache.ctimeMs && stats.size === cache.size) {
+      return structuredClone(cache.index);
+    }
     let text: string;
     try {
       text = await readFile(file, 'utf8');
     } catch (error) {
-      if (hasCode(error, 'ENOENT')) return projectIndex(undefined, origin, sourcePlatform);
+      if (hasCode(error, 'ENOENT')) {
+        cache = undefined;
+        return projectIndex(undefined, origin, sourcePlatform);
+      }
       throw new Error('Unable to read the local resource index');
     }
     try {
-      return projectIndex(JSON.parse(text), origin, sourcePlatform);
+      const projected = projectIndex(JSON.parse(text), origin, sourcePlatform);
+      cache = { mtimeMs: stats.mtimeMs, ctimeMs: stats.ctimeMs, size: stats.size, index: structuredClone(projected) };
+      return projected;
     } catch {
+      cache = undefined;
       throw new Error('The local resource index is invalid');
     }
   }
@@ -156,6 +176,12 @@ export function createIndexStorage(stateDir: string, profile: string, origin: st
             await temp.close();
           }
           await rename(tempPath, file);
+          try {
+            const stats = await stat(file);
+            cache = { mtimeMs: stats.mtimeMs, ctimeMs: stats.ctimeMs, size: stats.size, index: structuredClone(next) };
+          } catch {
+            cache = undefined;
+          }
         } finally {
           try {
             await handle.close();

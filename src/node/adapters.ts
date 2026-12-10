@@ -1,5 +1,7 @@
 import { resolve } from 'node:path';
-import { detectPlatform, isYuketangHost } from '../core/platform/detector';
+import {
+  detectPlatform, isAllowedSlideCdnOrigin, isYuketangHost, parseSafeHttpsUrl,
+} from '../core/platform/detector';
 import { discoverCourseResources } from '../core/resources/adapter';
 import { createDemoFileBytes, createDemoResourceDiscovery } from '../core/resources/demoResources';
 import { createDownloadService } from '../core/resources/downloadService';
@@ -10,10 +12,9 @@ import {
   type BridgeListCoursesResult,
 } from '../types/bridge';
 import type { CourseMaterial, DownloadBatchOptions, ResourceDiscoveryResult } from '../types/resources';
-import { BridgeOperationError, bridgeSlideCdn, parseBridgeHttpsUrl } from './bridgeServer';
+import { BridgeOperationError } from './bridgeServer';
 import { createIndexStorage } from './indexStorage';
 
-const slideCdn = bridgeSlideCdn;
 const redirects = new Set([301, 302, 303, 307, 308]);
 const platformHeaderNames = ['accept', 'x-csrftoken', 'xtbz', 'university-id', 'classroom-id'];
 
@@ -34,11 +35,11 @@ export function createNodeFetch(
   fetchImpl = globalThis.fetch,
 ): typeof fetch {
   const platform = new URL(origin);
-  if (!isHttps(platform) || !isYuketangHost(platform.hostname) || platform.origin !== origin || origin === slideCdn) {
+  if (!isHttps(platform) || !isYuketangHost(platform.hostname) || platform.origin !== origin || isAllowedSlideCdnOrigin(origin)) {
     throw new Error('Expected a Yuketang HTTPS origin');
   }
   const allowed = (url: URL): boolean => isHttps(url) &&
-    (url.origin === origin || (purpose === 'download' && url.origin === slideCdn));
+    (url.origin === origin || (purpose === 'download' && isAllowedSlideCdnOrigin(url.origin)));
 
   return async (input, init) => {
     const request = input instanceof Request ? input : undefined;
@@ -86,7 +87,16 @@ const convertSlideImage: SlideImageConverter = async ({ bytes }) => {
     Buffer.from(bytes.subarray(0, 4)).toString('ascii') === 'RIFF' &&
     Buffer.from(bytes.subarray(8, 12)).toString('ascii') === 'WEBP';
   if (!png && !webp) throw new Error('Unsupported slide image format');
-  const { default: sharp } = await import('sharp');
+  let sharp: typeof import('sharp');
+  try {
+    ({ default: sharp } = await import('sharp'));
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+    if (code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND') {
+      throw Object.assign(new Error('sharp is required for slide image conversion'), { code: 'sharp-missing' });
+    }
+    throw error;
+  }
   const { data, info } = await sharp(bytes, { limitInputPixels: 20_000_000 })
     .flatten({ background: '#ffffff' })
     .jpeg({ quality: 92 })
@@ -116,10 +126,10 @@ export function createBridgeDownloadFetch(origin: string, bridge: NodeBridge): t
     const request = input instanceof Request ? input : undefined;
     const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
     if (method !== 'GET' || init?.body != null || request?.body != null) return new Response(null, { status: 405 });
-    const url = parseBridgeHttpsUrl(request?.url ?? String(input));
+    const url = parseSafeHttpsUrl(request?.url ?? String(input));
     if (!url) return new Response(null, { status: 400 });
     const signal = init?.signal ?? request?.signal ?? undefined;
-    if (url.origin === slideCdn) return downloadAnonymously(url, { signal });
+    if (isAllowedSlideCdnOrigin(url.origin)) return downloadAnonymously(url, { signal });
     if (url.origin !== origin) return new Response(null, { status: 400 });
     if (!bridge.fetchMaterialBytes) return new Response(null, { status: 501 });
     try {

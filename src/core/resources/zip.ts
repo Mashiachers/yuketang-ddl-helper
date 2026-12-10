@@ -7,20 +7,49 @@ export interface ZipEntryInput {
 }
 
 const encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
 const max16 = 0xffff;
 const max32 = 0xffffffff;
 const utf8 = 0x0800;
-const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
-  let crc = index;
+
+// Slicing-by-4 IEEE 802.3 CRC32 lookup tables (4 KB total, L1-cache friendly).
+const crcTable0 = new Uint32Array(256);
+const crcTable1 = new Uint32Array(256);
+const crcTable2 = new Uint32Array(256);
+const crcTable3 = new Uint32Array(256);
+for (let i = 0; i < 256; i++) {
+  let c = i;
   for (let bit = 0; bit < 8; bit++) {
-    crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+    c = (c & 1) !== 0 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
   }
-  return crc;
-});
+  crcTable0[i] = c;
+}
+for (let i = 0; i < 256; i++) {
+  const c1 = (crcTable0[i] >>> 8) ^ crcTable0[crcTable0[i] & 0xff];
+  const c2 = (c1 >>> 8) ^ crcTable0[c1 & 0xff];
+  const c3 = (c2 >>> 8) ^ crcTable0[c2 & 0xff];
+  crcTable1[i] = c1;
+  crcTable2[i] = c2;
+  crcTable3[i] = c3;
+}
 
 function crc32(bytes: Uint8Array): number {
   let crc = max32;
-  for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 0xff];
+  const len = bytes.length;
+  let i = 0;
+  const end4 = len - 3;
+  while (i < end4) {
+    crc ^= bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24);
+    crc =
+      crcTable3[crc & 0xff] ^
+      crcTable2[(crc >>> 8) & 0xff] ^
+      crcTable1[(crc >>> 16) & 0xff] ^
+      crcTable0[crc >>> 24];
+    i += 4;
+  }
+  while (i < len) {
+    crc = (crc >>> 8) ^ crcTable0[(crc ^ bytes[i++]) & 0xff];
+  }
   return (crc ^ max32) >>> 0;
 }
 
@@ -44,8 +73,10 @@ export function buildZipArchive(entries: readonly ZipEntryInput[]): Uint8Array {
     const path = buildSafeRelativePath(parts);
     const canonical = path.normalize('NFC').toLowerCase();
     if (paths.has(canonical) || directories.has(canonical)) throw new Error('Conflicting ZIP path');
-    for (let depth = 1; depth < parts.length; depth++) {
-      const parent = parts.slice(0, depth).join('/').normalize('NFC').toLowerCase();
+    const normalizedParts = canonical.split('/');
+    let parent = '';
+    for (let depth = 0; depth < normalizedParts.length - 1; depth++) {
+      parent = depth === 0 ? normalizedParts[0] : parent + '/' + normalizedParts[depth];
       if (paths.has(parent)) throw new Error('Conflicting ZIP path');
       directories.add(parent);
     }
@@ -101,7 +132,6 @@ export function buildZipArchive(entries: readonly ZipEntryInput[]): Uint8Array {
 
 export function readZipEntryNames(zipBytes: Uint8Array): string[] {
   const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
-  const decoder = new TextDecoder('utf-8', { fatal: true });
   const invalid = () => new Error('Invalid or unsupported ZIP directory');
   for (let end = view.byteLength - 22; end >= Math.max(0, view.byteLength - 22 - max16); end--) {
     if (view.getUint32(end, true) !== 0x06054b50 ||
@@ -116,7 +146,7 @@ export function readZipEntryNames(zipBytes: Uint8Array): string[] {
       const nameEnd = offset + 46 + view.getUint16(offset + 28, true);
       const next = nameEnd + view.getUint16(offset + 30, true) + view.getUint16(offset + 32, true);
       if (next > end) throw invalid();
-      names.push(decoder.decode(zipBytes.subarray(offset + 46, nameEnd)));
+      names.push(utf8Decoder.decode(zipBytes.subarray(offset + 46, nameEnd)));
       offset = next;
     }
     if (offset !== end) throw invalid();

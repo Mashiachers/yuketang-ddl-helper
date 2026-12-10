@@ -33,7 +33,19 @@ describe('MCP tool protocol', () => {
     const { tools } = await client.listTools();
     expect(tools.map(tool => tool.name)).toEqual(toolNames);
     expect(tools).toHaveLength(9);
-    expect(tools.filter(tool => tool.annotations?.readOnlyHint).map(tool => tool.name)).toEqual(['get_sync_status']);
+    expect(tools.filter(tool => tool.annotations?.readOnlyHint).map(tool => tool.name)).toEqual([
+      'list_courses',
+      'get_course',
+      'list_assignments',
+      'get_upcoming_deadlines',
+      'list_course_materials',
+      'get_sync_status',
+      'get_changes_since',
+    ]);
+    expect(tools.filter(tool => tool.annotations?.readOnlyHint === false).map(tool => tool.name)).toEqual([
+      'download_material',
+      'export_course',
+    ]);
     expect(tools.every(tool => tool.inputSchema.additionalProperties === false)).toBe(true);
 
     const result = await client.callTool({ name: 'list_courses' });

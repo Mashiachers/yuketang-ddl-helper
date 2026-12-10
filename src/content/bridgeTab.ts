@@ -1,5 +1,5 @@
 import { createYuketangClient, YuketangApiError } from '../core/api/client';
-import { detectPlatform, isYuketangHost } from '../core/platform/detector';
+import { detectPlatform, isAllowedSlideCdnOrigin, isYuketangHost, parseSafeHttpsUrl } from '../core/platform/detector';
 import { discoverCourseResources } from '../core/resources/adapter';
 import type { CourseInfo, PlatformInfo } from '../types';
 import {
@@ -8,8 +8,6 @@ import {
   type BridgeErrorCode,
   type BridgeTabClientMessage,
 } from '../types/bridge';
-
-const SLIDE_CDN = 'https://yangtse-pri-ups.yuketang.cn';
 
 interface BridgeTabDeps {
   getOrigin: () => string;
@@ -37,17 +35,6 @@ function apiErrorCode(error: unknown): BridgeErrorCode {
   return 'network-error';
 }
 
-function parseBridgeHttpsUrl(value: unknown): URL | undefined {
-  // Check the raw authority too: URL normalizes away an explicit :443 and empty userinfo.
-  if (typeof value !== 'string' || /\p{Cc}/u.test(value) ||
-      !/^https:\/\/[^/?#\\:@\s]+(?=[/?#]|$)/i.test(value)) return;
-  try {
-    return new URL(value);
-  } catch {
-    return undefined;
-  }
-}
-
 function discoveryErrorCode(error: string): BridgeErrorCode {
   switch (error) {
     case 'unauthorized':
@@ -69,10 +56,10 @@ function isLoginUrl(url: URL): boolean {
 
 function materialResponseError(response: Response, origin: string): BridgeErrorCode | undefined {
   if (response.url) {
-    const finalUrl = parseBridgeHttpsUrl(response.url);
+    const finalUrl = parseSafeHttpsUrl(response.url);
     if (!finalUrl) return 'invalid-response';
     if (isLoginUrl(finalUrl)) return 'unauthorized';
-    if (finalUrl.origin !== origin && finalUrl.origin !== SLIDE_CDN) return 'invalid-response';
+    if (finalUrl.origin !== origin && !isAllowedSlideCdnOrigin(finalUrl.origin)) return 'invalid-response';
   }
   if (response.status === 401 || response.status === 403) return 'unauthorized';
   if (response.status === 404 || response.status === 410) return 'not-found';
@@ -113,15 +100,20 @@ async function readMaterialBody(response: Response): Promise<Uint8Array | undefi
   return bytes;
 }
 
+type Uint8ArrayWithBase64 = Uint8Array & { toBase64?: () => string };
+
 function encodeBase64(bytes: Uint8Array): string {
+  const nativeToBase64 = (bytes as Uint8ArrayWithBase64).toBase64;
+  if (typeof nativeToBase64 === 'function') return nativeToBase64.call(bytes);
   // Align chunks on groups of three to keep padding at the end only.
   const chunkSize = 0x6000;
+  if (bytes.length <= chunkSize) {
+    return btoa(String.fromCharCode.apply(null, bytes as unknown as number[]));
+  }
   const parts: string[] = [];
   for (let start = 0; start < bytes.length; start += chunkSize) {
-    const end = Math.min(start + chunkSize, bytes.length);
-    let binary = '';
-    for (let offset = start; offset < end; offset++) binary += String.fromCharCode(bytes[offset]);
-    parts.push(btoa(binary));
+    const chunk = bytes.subarray(start, Math.min(start + chunkSize, bytes.length));
+    parts.push(btoa(String.fromCharCode.apply(null, chunk as unknown as number[])));
   }
   return parts.join('');
 }
@@ -202,7 +194,7 @@ export function startBridgeTabClient(deps: Partial<BridgeTabDeps> = {}) {
   ): Promise<BridgeTabClientMessage> {
     const reply = { type: 'TAB_RESPONSE', id, action: 'fetch_material_bytes' } as const;
     const fail = (errorCode: BridgeErrorCode) => ({ ...reply, ok: false as const, errorCode });
-    const parsedUrl = parseBridgeHttpsUrl(url);
+    const parsedUrl = parseSafeHttpsUrl(url);
     if (typeof url !== 'string' || parsedUrl?.origin !== origin || getOrigin() !== origin) {
       return fail('invalid-response');
     }
@@ -263,7 +255,7 @@ export function startBridgeTabClient(deps: Partial<BridgeTabDeps> = {}) {
         port.postMessage(message);
       } catch {
         onDisconnect();
-        port.disconnect();
+        try { port.disconnect(); } catch { /* ignore already-closed port */ }
       }
     }
 
@@ -290,7 +282,10 @@ export function startBridgeTabClient(deps: Partial<BridgeTabDeps> = {}) {
   return {
     stop() {
       stopped = true;
-      if (reconnectTimer !== undefined) clearTimer(reconnectTimer);
+      if (reconnectTimer !== undefined) {
+        clearTimer(reconnectTimer);
+        reconnectTimer = undefined;
+      }
       closePort?.();
       closePort = undefined;
     },

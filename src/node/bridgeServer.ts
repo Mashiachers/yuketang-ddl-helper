@@ -3,7 +3,9 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
-import { detectPlatform } from '../core/platform/detector';
+import {
+  DEFAULT_SLIDE_CDN_ORIGIN, detectPlatform, isAllowedSlideCdnOrigin, parseSafeHttpsUrl,
+} from '../core/platform/detector';
 import { redactCredentialText } from '../core/resources/naming';
 import type { CourseInfo } from '../types';
 import {
@@ -49,18 +51,20 @@ interface ClientFrame {
 
 function serverFrame(opcode: number, body: Buffer): Buffer {
   const length = body.length;
-  const header = Buffer.allocUnsafe(length < 126 ? 2 : length <= 65535 ? 4 : 10);
-  header[0] = 0x80 | opcode;
-  if (header.length === 2) {
-    header[1] = length;
-  } else if (header.length === 4) {
-    header[1] = 126;
-    header.writeUInt16BE(length, 2);
+  const headerLen = length < 126 ? 2 : length <= 65535 ? 4 : 10;
+  const out = Buffer.allocUnsafe(headerLen + length);
+  out[0] = 0x80 | opcode;
+  if (headerLen === 2) {
+    out[1] = length;
+  } else if (headerLen === 4) {
+    out[1] = 126;
+    out.writeUInt16BE(length, 2);
   } else {
-    header[1] = 127;
-    header.writeBigUInt64BE(BigInt(length), 2);
+    out[1] = 127;
+    out.writeBigUInt64BE(BigInt(length), 2);
   }
-  return Buffer.concat([header, body]);
+  body.copy(out, headerLen);
+  return out;
 }
 
 class ClientFrameReader {
@@ -125,8 +129,22 @@ class ClientFrameReader {
 
       const frame = this.frame;
       const copied = Math.min(chunk.length - offset, frame.body.length - this.frameBytes);
-      for (let i = 0; i < copied; i++) {
-        const position = this.frameBytes + i;
+      const startPos = this.frameBytes;
+      let i = 0;
+      const lead = Math.min(copied, (4 - (startPos & 3)) & 3);
+      for (; i < lead; i++) {
+        const position = startPos + i;
+        frame.body[position] = chunk[offset + i] ^ this.header[maskOffset + (position & 3)];
+      }
+      const end32 = copied - 3;
+      if (i < end32) {
+        const mask32 = this.header.readUInt32LE(maskOffset);
+        for (; i < end32; i += 4) {
+          frame.body.writeUInt32LE((chunk.readUInt32LE(offset + i) ^ mask32) >>> 0, startPos + i);
+        }
+      }
+      for (; i < copied; i++) {
+        const position = startPos + i;
         frame.body[position] = chunk[offset + i] ^ this.header[maskOffset + (position & 3)];
       }
       offset += copied;
@@ -160,15 +178,8 @@ function validCloseCode(code: number): boolean {
 const invalidResponse = () => new BridgeOperationError('invalid-response');
 const unsafeCharacters = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u;
 const userinfoText = /\/\/[^\s/]*@/u;
-export const bridgeSlideCdn = 'https://yangtse-pri-ups.yuketang.cn';
-
-export function parseBridgeHttpsUrl(value: unknown): URL | undefined {
-  // The URL parser normalizes away an explicit :443, so check the raw authority too.
-  if (typeof value !== 'string' || !value.isWellFormed() ||
-      !/^https:\/\/[^/:?#@\\\s]+(?:[/?#]|$)/i.test(value) || unsafeCharacters.test(value)) return;
-  const url = URL.parse(value);
-  if (url?.protocol === 'https:' && !url.username && !url.password && !url.port) return url;
-}
+export const bridgeSlideCdn = DEFAULT_SLIDE_CDN_ORIGIN;
+export const parseBridgeHttpsUrl = parseSafeHttpsUrl;
 
 function hasCredential(value: string, pairingToken: string): boolean {
   return value.includes(pairingToken) || redactCredentialText(value) !== value || userinfoText.test(value) ||
@@ -286,13 +297,14 @@ function projectDiscovery(value: unknown, origin: string, pairingToken: string):
 
   function safeUrl(raw: unknown): URL | undefined {
     if (typeof raw !== 'string' || raw.includes(pairingToken)) return;
-    const url = parseBridgeHttpsUrl(raw);
-    if (!url || (url.origin !== origin && url.origin !== bridgeSlideCdn)) return;
-    // Allow signed CDN download query params on bridgeSlideCdn, while strictly blocking credential params.
+    const url = parseSafeHttpsUrl(raw);
+    const isSlideCdn = url !== undefined && isAllowedSlideCdnOrigin(url.origin);
+    if (!url || (url.origin !== origin && !isSlideCdn)) return;
+    // Allow signed CDN download query params on allowed slide CDNs, while strictly blocking credential params.
     try {
       const pathAndHash = decodeURIComponent(url.pathname + url.hash);
       if (hasCredential(pathAndHash, pairingToken)) return;
-      const blockedKeys = url.origin === bridgeSlideCdn
+      const blockedKeys = isSlideCdn
         ? /^(?:cookie|set-cookie|csrf[-_]?token|session[-_]?id|authorization|password)$/i
         : /^(?:cookie|set-cookie|csrf[-_]?token|session[-_]?id|(?:access|refresh|auth)[-_]?token|token|authorization|password|secret|jwt|api[-_]?key)$/i;
       for (const [key, paramValue] of url.searchParams) {
@@ -440,7 +452,22 @@ export async function createBridgeServer({ stateDir, port }: { stateDir: string;
     const authTimer = setTimeout(authFailed, BRIDGE_AUTH_TIMEOUT_MS);
     const peer: Peer = {
       send(message) {
-        socket.write(serverFrame(1, Buffer.from(JSON.stringify(message))));
+        const json = JSON.stringify(message);
+        const byteLen = Buffer.byteLength(json);
+        const headerLen = byteLen < 126 ? 2 : byteLen <= 65535 ? 4 : 10;
+        const out = Buffer.allocUnsafe(headerLen + byteLen);
+        out[0] = 0x81;
+        if (headerLen === 2) {
+          out[1] = byteLen;
+        } else if (headerLen === 4) {
+          out[1] = 126;
+          out.writeUInt16BE(byteLen, 2);
+        } else {
+          out[1] = 127;
+          out.writeBigUInt64BE(BigInt(byteLen), 2);
+        }
+        out.write(json, headerLen, 'utf8');
+        socket.write(out);
       },
       disconnect: () => closePeer(1000),
       pending: new Map(),
@@ -592,7 +619,15 @@ export async function createBridgeServer({ stateDir, port }: { stateDir: string;
   });
 
   await new Promise<void>((resolve, reject) => {
-    const onError = () => reject(new Error('Unable to start the local bridge'));
+    const onError = (err: NodeJS.ErrnoException) => {
+      if (err.code === 'EADDRINUSE') {
+        reject(Object.assign(new Error('Unable to start the local bridge'), { code: 'port-in-use' }));
+      } else if (err.code === 'EACCES' || err.code === 'EPERM') {
+        reject(Object.assign(new Error('Unable to start the local bridge'), { code: 'permission-denied' }));
+      } else {
+        reject(new Error('Unable to start the local bridge'));
+      }
+    };
     server.once('error', onError);
     server.listen(port === 0 ? 0 : state.port, '127.0.0.1', () => {
       server.off('error', onError);

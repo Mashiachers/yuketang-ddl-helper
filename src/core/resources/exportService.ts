@@ -394,7 +394,7 @@ export async function buildExportFiles(input: ExportBuildInput): Promise<{ files
   }
 
   const manifest = sanitizeData({
-    schemaVersion: RESOURCE_SCHEMA_VERSION, generator: 'yuketang-ddl-helper', generatorVersion: '0.2.0-beta',
+    schemaVersion: RESOURCE_SCHEMA_VERSION, generator: 'yuketang-ddl-helper', generatorVersion: '0.3.1-beta',
     mode: input.mode, sourcePlatform: input.sourcePlatform, sourceOrigin: input.sourceOrigin, exportedAt: new Date(now).toISOString(),
     courses: data.courses, files: entries, missingItems,
     stats: {

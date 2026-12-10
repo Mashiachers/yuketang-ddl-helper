@@ -83,7 +83,15 @@ async function main(): Promise<void> {
   }
 }
 
+const startupHints: Partial<Record<string, string>> = {
+  'port-in-use': 'another process is using the bridge port; set YUKETANG_BRIDGE_PORT or stop the existing server',
+  'permission-denied': 'check permissions on the state directory or configured bridge port',
+  'sharp-missing': 'install the sharp dependency to enable slide image conversion',
+};
+
 main().catch(error => {
-  process.stderr.write('Could not start the Yuketang MCP server. ' + formatPublicError(error) + '\n');
+  const code = formatPublicError(error);
+  const hint = startupHints[code];
+  process.stderr.write(`Could not start the Yuketang MCP server. ${code}${hint ? ` (${hint})` : ''}\n`);
   process.exitCode = 1;
 });

@@ -5,9 +5,11 @@
 body {
   margin: 0;
   min-height: 100vh;
-  background: #f3f5f9;
-  color: #1e293b;
+  background: #faf9f5;
+  color: #141413;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-feature-settings: "pnum" on, "lnum" on, "liga" on;
+  -webkit-font-smoothing: antialiased;
 }
 
 .sandbox-bar {
@@ -20,9 +22,10 @@ body {
   flex-wrap: wrap;
   gap: 10px;
   padding: 10px 24px;
-  background: #0f172a;
-  color: #e2e8f0;
+  background: #141413;
+  color: #faf9f5;
   font-size: 12.5px;
+  border-bottom: 1px solid #30302e;
 }
 
 .sandbox-bar-left {
@@ -32,11 +35,11 @@ body {
 }
 
 .sandbox-pill {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(59, 130, 246, 0.25);
-  color: #93c5fd;
-  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  background: rgba(217, 119, 87, 0.18);
+  color: #e28c6e;
+  font-weight: 500;
   font-size: 11px;
 }
 
@@ -48,17 +51,17 @@ body {
 }
 
 .sandbox-select {
-  background: #1e293b;
-  color: #f8fafc;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 7px;
+  background: #262624;
+  color: #faf9f5;
+  border: 1px solid #3d3d3a;
+  border-radius: 8px;
   padding: 5px 10px;
   font-size: 12px;
 }
 
 .mock-ykt-header {
-  background: #ffffff;
-  border-bottom: 1px solid #e2e8f0;
+  background: #faf9f5;
+  border-bottom: 1px solid #e8e6dc;
   padding: 14px 32px;
   display: flex;
   align-items: center;
@@ -69,21 +72,22 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-weight: 700;
+  font-family: "Georgia", "Noto Serif SC", "Songti SC", serif;
+  font-weight: 600;
   font-size: 16px;
-  color: #1d4ed8;
+  color: #141413;
 }
 
 .mock-ykt-nav {
   display: flex;
   gap: 20px;
   font-size: 13.5px;
-  color: #64748b;
+  color: #5e5d59;
 }
 
 .mock-ykt-nav span.active {
-  color: #1d4ed8;
-  font-weight: 600;
+  color: #c6613f;
+  font-weight: 500;
 }
 
 .mock-ykt-main {
@@ -93,14 +97,15 @@ body {
 }
 
 .mock-ykt-heading {
-  font-size: 18px;
-  font-weight: 700;
+  font-family: "Georgia", "Noto Serif SC", "Songti SC", serif;
+  font-size: 22px;
+  font-weight: 500;
   margin: 0 0 6px;
 }
 
 .mock-ykt-sub {
   font-size: 13px;
-  color: #64748b;
+  color: #5e5d59;
   margin: 0 0 20px;
 }
 
@@ -113,9 +118,8 @@ body {
 .mock-course-card {
   background: #ffffff;
   border-radius: 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #dedcd1;
   overflow: hidden;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .mock-course-cover {

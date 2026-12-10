@@ -1,5 +1,5 @@
 import type { CourseInfo, PlatformInfo } from '../types';
-import { detectPlatform } from '../core/platform/detector';
+import { detectPlatform, isAllowedSlideCdnOrigin, parseSafeHttpsUrl } from '../core/platform/detector';
 import { sanitizeMetadata, sanitizeResourceUrl } from '../core/resources/adapter';
 import { redactCredentialText } from '../core/resources/naming';
 import {
@@ -32,7 +32,6 @@ const REQUEST_TIMEOUTS: Record<BridgeAction, number> = {
   discover_resources: BRIDGE_DISCOVERY_TIMEOUT_MS,
   fetch_material_bytes: BRIDGE_FETCH_TIMEOUT_MS,
 };
-const SLIDE_CDN = 'https://yangtse-pri-ups.yuketang.cn';
 
 type Socket = Pick<WebSocket, 'addEventListener' | 'send' | 'close'>;
 
@@ -63,6 +62,11 @@ interface PendingRequest {
   port: chrome.runtime.Port;
   platform: PlatformInfo;
   timer: ReturnType<typeof setTimeout>;
+}
+
+interface TabEntry {
+  platform: PlatformInfo;
+  consecutiveFailures: number;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -121,17 +125,6 @@ function projectCourse(value: unknown, origin: string): CourseInfo | undefined {
   };
 }
 
-function parseBridgeHttpsUrl(value: unknown): URL | undefined {
-  // Check the raw authority too: URL normalizes away an explicit :443 and empty userinfo.
-  if (typeof value !== 'string' || /\p{Cc}/u.test(value) ||
-      !/^https:\/\/[^/?#\\:@\s]+(?=[/?#]|$)/i.test(value)) return;
-  try {
-    return new URL(value);
-  } catch {
-    return undefined;
-  }
-}
-
 function isCourseIdList(value: unknown): value is string[] {
   return Array.isArray(value) && value.length <= 200 && value.every(id =>
     typeof id === 'string' && id.trim().length > 0 && id.length <= 128 && !/\p{Cc}/u.test(id),
@@ -143,8 +136,8 @@ function redactDiscoveryText(value: string): string {
 }
 
 function safeDownloadUrl(value: unknown, origin: string): value is string {
-  const url = parseBridgeHttpsUrl(value);
-  if (!url || (url.origin !== origin && url.origin !== SLIDE_CDN)) return false;
+  const url = parseSafeHttpsUrl(value);
+  if (!url || (url.origin !== origin && !isAllowedSlideCdnOrigin(url.origin))) return false;
   // Keep signed download URLs intact, but never relay session/cookie fields.
   try {
     const pathAndFragment = decodeURIComponent(url.pathname + url.hash);
@@ -246,6 +239,32 @@ function isMaterialBase64(value: unknown): value is string {
     !/[^A-Za-z0-9+/]/.test(value.slice(0, value.length - padding));
 }
 
+function withinUtf8ByteLimit(text: string, maxBytes: number): boolean {
+  if (text.length > maxBytes) return false;
+  if (text.length * 3 <= maxBytes) return true;
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i++;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+    if (bytes > maxBytes) return false;
+  }
+  return true;
+}
+
 function failure(id: string, errorCode: BridgeErrorCode, action: BridgeAction = 'list_courses'): BridgeClientMessage {
   return { type: 'response', id, ok: false, action, errorCode };
 }
@@ -256,7 +275,6 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
   const getExtensionVersion = deps.getExtensionVersion ?? (() => chrome.runtime.getManifest().version);
   const setTimer = deps.setTimeout ?? globalThis.setTimeout.bind(globalThis);
   const clearTimer = deps.clearTimeout ?? globalThis.clearTimeout.bind(globalThis);
-  const encoder = new TextEncoder();
 
   let config: ExtensionBridgeConfig | undefined;
   let loaded = false;
@@ -267,7 +285,7 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
   let lastConnectedAt: string | undefined;
   let lastError: BridgeErrorCode | undefined;
   let nextTabRequestId = 0;
-  const tabs = new Map<chrome.runtime.Port, PlatformInfo>();
+  const tabs = new Map<chrome.runtime.Port, TabEntry>();
   const pending = new Map<string, PendingRequest>();
 
   function withStorage<T>(operation: () => Promise<T>): Promise<T> {
@@ -291,15 +309,29 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
       connected: connection?.authenticated ?? false,
       port: config?.port,
       activeTabs: tabs.size,
-      activeOrigins: [...new Set([...tabs.values()].map(tab => tab.origin))],
+      activeOrigins: [...new Set([...tabs.values()].map(entry => entry.platform.origin))],
       lastConnectedAt,
       lastError,
     };
   }
 
+  function selectTab(origin: unknown): [chrome.runtime.Port, PlatformInfo] | undefined {
+    let best: [chrome.runtime.Port, TabEntry] | undefined;
+    let bestScore = -1;
+    for (const [port, entry] of tabs) {
+      if (origin !== undefined && entry.platform.origin !== origin) continue;
+      // Prefer healthy tabs (no consecutive timeouts) and active tabs; break ties by latest registered.
+      const score = (entry.consecutiveFailures === 0 ? 2 : 0) + (port.sender?.tab?.active ? 1 : 0);
+      if (score >= bestScore) {
+        best = [port, entry];
+        bestScore = score;
+      }
+    }
+    return best ? [best[0], best[1].platform] : undefined;
+  }
+
   function isSafeResponseFrame(frame: string): boolean {
-    return (!config || !frame.includes(config.token)) && frame.length <= BRIDGE_MAX_FRAME_BYTES &&
-      encoder.encode(frame).byteLength <= BRIDGE_MAX_FRAME_BYTES;
+    return withinUtf8ByteLimit(frame, BRIDGE_MAX_FRAME_BYTES) && (!config || !frame.includes(config.token));
   }
 
   function send(current: Connection, message: BridgeClientMessage) {
@@ -327,6 +359,10 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
   function finishRequest(tabRequestId: string, errorCode: BridgeErrorCode) {
     const request = takeRequest(tabRequestId);
     if (!request || !connection) return;
+    if (errorCode === 'bridge-timeout') {
+      const entry = tabs.get(request.port);
+      if (entry) entry.consecutiveFailures += 1;
+    }
     if (errorCode === 'yuketang-tab-not-open') lastError = errorCode;
     send(connection, failure(request.id, errorCode, request.action));
   }
@@ -337,7 +373,7 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
     for (const tabRequestId of pending.keys()) takeRequest(tabRequestId);
     if (!current) return;
     clearTimer(current.authTimer);
-    current.socket.close();
+    try { current.socket.close(); } catch { /* ignore close error on already-closed socket */ }
   }
 
   function cancelReconnect() {
@@ -383,7 +419,7 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
       }
       request = { ...requestBase, action, courseIds };
     } else if (action === 'fetch_material_bytes') {
-      const parsedUrl = parseBridgeHttpsUrl(url);
+      const parsedUrl = parseSafeHttpsUrl(url);
       if (typeof url !== 'string' || !parsedUrl || (origin !== undefined && parsedUrl.origin !== origin)) {
         send(current, failure(id, 'invalid-response', action));
         return;
@@ -394,7 +430,7 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
       request = { ...requestBase, action };
     }
 
-    const tab = [...tabs].reverse().find(([, platform]) => origin === undefined || platform.origin === origin);
+    const tab = selectTab(origin);
     if (!tab) {
       lastError = 'yuketang-tab-not-open';
       send(current, failure(id, lastError, action));
@@ -417,7 +453,7 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
 
   function onFrame(current: Connection, data: unknown, pairing: ExtensionBridgeConfig) {
     if (connection !== current || !current.opened || typeof data !== 'string' ||
-      data.length > BRIDGE_MAX_FRAME_BYTES || encoder.encode(data).byteLength > BRIDGE_MAX_FRAME_BYTES) return;
+      !withinUtf8ByteLimit(data, BRIDGE_MAX_FRAME_BYTES)) return;
     let message: Record<string, unknown> | undefined;
     try {
       message = asRecord(JSON.parse(data));
@@ -428,6 +464,7 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
 
     if (message.type === 'auth_error') {
       lastError = 'bridge-auth-failed';
+      cancelReconnect();
       closeConnection();
       // Keep the rejection across MV3 worker restarts until the user pairs again.
       void withStorage(async () => {
@@ -519,7 +556,11 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
         }
       }
     }
-    if (response.type === 'response' && response.ok && lastError === 'yuketang-tab-not-open') lastError = undefined;
+    if (response.type === 'response' && response.ok) {
+      const entry = tabs.get(port);
+      if (entry) entry.consecutiveFailures = 0;
+      if (lastError === 'yuketang-tab-not-open') lastError = undefined;
+    }
     send(connection, response);
   }
 
@@ -529,7 +570,7 @@ export function createBackgroundBridge(deps: Partial<BackgroundBridgeDeps> = {})
     port.onMessage.addListener((input: unknown) => {
       const message = asRecord(input);
       if (message?.type === 'TAB_HELLO' && message.origin === platform.origin && !tabs.has(port)) {
-        tabs.set(port, platform);
+        tabs.set(port, { platform, consecutiveFailures: 0 });
         if (lastError === 'yuketang-tab-not-open') lastError = undefined;
       } else if (message?.type === 'TAB_RESPONSE') {
         relayTabResponse(port, message);
