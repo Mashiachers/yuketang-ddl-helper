@@ -1,13 +1,19 @@
 # 雨课堂 DDL 助手（Yuketang DDL Helper）
 
-**An open-source, local-first browser extension and zero-tab cookie-free MCP/CLI connector for Yuketang.**
+[![CI](https://github.com/Mashiachers/yuketang-ddl-helper/actions/workflows/ci.yml/badge.svg)](https://github.com/Mashiachers/yuketang-ddl-helper/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Mashiachers/yuketang-ddl-helper)](https://github.com/Mashiachers/yuketang-ddl-helper/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-纯本地、零外部服务器依赖的 **Chrome / Edge Manifest V3 扩展 + 本机免 Cookie MCP / CLI 连接器**。聚焦三件真正高频的事：**全课程 DDL 手账与 `.ics` 日历**、**课程课件批量下载与图片课件无损合 PDF**、**无需保持网页打开的免 Cookie 本机 MCP**（让 Claude Desktop / Cursor / Codex / T3 Code 直接查课、查作业、下课件）。
+**An open-source, local-first browser extension and standalone MCP/CLI connector for Yuketang.**
 
-> **当前版本**：`v0.5.0`（精简产品聚焦三大核心能力、拆解核心模块与样式架构、接入 GitHub Actions CI）。已在**长江雨课堂**实盘验证 72 门课程全链路：列课 ~200 ms、热缓存并发查询 ~3 ms、单课 65 份课件发现 ~2.4 s、6.15 MB 多页高清图片课件无损合 PDF 约 1–2 秒。
+纯本地、零外部服务器依赖的 **Chrome / Edge Manifest V3 扩展 + 独立本机 MCP / CLI 连接器**。聚焦三件真正高频的事：**全课程 DDL 手账与 `.ics` 日历**、**课程课件批量下载与图片课件无损合 PDF**、**直接接入 Claude Desktop / Cursor / Codex / T3 Code 查课、查作业、下课件**。
 
-- **免 Cookie 本机架构（无需保持网页打开）**：Node MCP 在 `127.0.0.1` 启动加密配对的回环 WebSocket 桥接，扩展在有雨课堂标签页时优先复用页面，**即使关闭所有雨课堂网页，扩展 Service Worker 也会在后台自动带凭据直连只读查询**——无需 F12 复制 Cookie，Cookie 永不离开浏览器，扩展零新增权限。
-- **按需同步与并发加速**：课程列表秒级返回，单课资料按需拉取（不扫描历史学期）；读写分离并发 + Singleflight 去重 + 内存热索引缓存 + 流水线并发拉取与单次分配 PDF 合并。
+> **当前版本**：`v0.5.0`（支持零扩展微信扫码直连 MCP、产品大瘦身、三大核心模块拆解、GitHub Actions CI 门禁）。已在**长江雨课堂**实盘验证 72 门课程全链路：纯 Node 独立模式列课 **~300 ms**、热缓存并发查询 **~3 ms**、单课 66 份课件发现 **~2.25 s**、5–6 MB 高清多页图片课件无损合 PDF **约 1–2 秒**。
+
+- **双模式本机接入（任选其一）**：
+  - **独立微信扫码模式（推荐 AI / MCP 用户）**：运行 `yuketang-mcp --login` 微信扫码一次即可，**无需 Chrome、无需安装扩展、无需开启开发者模式**，会话以 `0600` 权限原子保存在本机。
+  - **免 Cookie 浏览器桥接模式（可选）**：通过 `127.0.0.1` 加密配对回环 WebSocket 复用浏览器登录态，支持 MV3 Service Worker 后台直连，Cookie 永不离开浏览器，扩展零新增权限。
+- **按需同步与并发加速**：列课秒级返回，单课资料按需拉取（不扫描历史学期）；读写分离并发 + Singleflight 去重 + 内存热索引缓存 + 流水线并发拉取与单次分配 PDF 合并。
 
 ---
 
